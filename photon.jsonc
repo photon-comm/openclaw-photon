@@ -4,7 +4,7 @@
   "compatibilityDate": "2026-10-13",
 
   "name": "openclaw",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "title": "OpenClaw",
   "description": "A personal AI agent you text over iMessage, built on OpenClaw.",
   "icon": "./icon.svg",
