@@ -1,0 +1,56 @@
+{
+  "$schema": "https://photon.codes/schema/template/v1.json",
+  "specVersion": 1,
+  "compatibilityDate": "2026-10-13",
+
+  "name": "openclaw",
+  "version": "0.2.3",
+  "title": "OpenClaw",
+  "description": "A personal AI agent you text over iMessage, built on OpenClaw.",
+  "icon": "./icon.svg",
+  "categories": ["assistant"],
+  "author": { "name": "Photon", "url": "https://photon.codes" },
+  "license": "MIT",
+  "links": { "docs": "./README.md" },
+
+  "channels": [{ "type": "imessage", "lines": ["shared", "dedicated"], "defaultLine": "shared" }],
+
+  // OpenClaw holds a WebSocket stream open to Photon, so the deployment needs no public address.
+  "delivery": { "type": "stream" },
+
+  "bindings": {
+    "PHOTON_PROJECT_ID": "photon.project.id",
+    "PHOTON_API_KEY": "photon.project.secret",
+    "PHOTON_API_ORIGIN": "photon.api.url",
+    "PHOTON_ALLOWED_USERS": "photon.owner.phones",
+  },
+
+  "vars": {
+    "OPENROUTER_API_KEY": {
+      "type": "secret",
+      "title": "OpenRouter API key",
+      "description": "Pays for the model OpenClaw runs on. OpenRouter bills you for what the agent uses.",
+      "link": "https://openrouter.ai/settings/keys",
+      "placeholder": "sk-or-v1-…",
+      "pattern": "^sk-or-",
+    },
+    "OPENCLAW_MODEL": {
+      "title": "Model",
+      "description": "An OpenRouter model that supports tool calling.",
+      "default": "openrouter/auto",
+      "advanced": true,
+    },
+  },
+
+  "hosts": {
+    "railway": {
+      "build": { "type": "dockerfile", "path": "Dockerfile" },
+      // OpenClaw's config, sessions, memory, workspace and Photon stream cursor live here.
+      "volumes": [{ "mountPath": "/home/node/.openclaw", "sizeMB": 1024 }],
+      // Two gateways on one Photon project would both answer every message.
+      "replicas": 1,
+      "restartPolicy": "on-failure",
+    },
+  },
+  "selfRun": { "guide": "./README.md#run-locally-with-docker", "envFile": ".env" },
+}

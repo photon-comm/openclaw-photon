@@ -1,0 +1,10 @@
+# The image needs only the prebuilt Photon plugin and the container scripts.
+# Ignoring everything else keeps .env, node_modules, and source tests out of
+# the build context.
+*
+!package.json
+!package-lock.json
+!openclaw.plugin.json
+!dist/
+!docker/
+docker/*.test.*

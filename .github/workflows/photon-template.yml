@@ -1,0 +1,26 @@
+# Checks photon.jsonc, the file that tells Photon what this template needs,
+# with @photon-ai/template, the reader Photon itself uses. Each problem shows
+# on its line of the pull request. It runs on every pull request, so it can
+# be a required check.
+name: photon.jsonc
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - photon.jsonc
+      - .github/workflows/photon-template.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npx --yes @photon-ai/template@0 check photon.jsonc
