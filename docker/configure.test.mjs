@@ -181,6 +181,30 @@ describe("docker/configure.mjs", () => {
       dmPolicy: "open",
       enabled: true,
     });
+    expect(merged.tools).toEqual({ profile: "messaging" });
+    expect(merged.session).toEqual({ dmScope: "per-channel-peer" });
+  });
+
+  it("keeps explicit tools.profile and session.dmScope in open mode and adds neither in allowlist mode", () => {
+    const options = { allowedUsers: [], model: DEFAULT_MODEL, pluginDir: DEFAULT_PLUGIN_DIR };
+    const explicit = mergeOpenClawConfig(
+      { session: { dmScope: "main" }, tools: { deny: ["browser"], profile: "full" } },
+      options,
+    );
+    expect(explicit.tools).toEqual({ deny: ["browser"], profile: "full" });
+    expect(explicit.session).toEqual({ dmScope: "main" });
+
+    const allowlisted = mergeOpenClawConfig({}, { ...options, allowedUsers: ["+14155550100"] });
+    expect(allowlisted.tools).toBeUndefined();
+    expect(allowlisted.session).toBeUndefined();
+  });
+
+  it("adds both photon and openrouter to an existing plugins.allow", () => {
+    const merged = mergeOpenClawConfig(
+      { plugins: { allow: ["memory-core"] } },
+      { allowedUsers: ["+14155550100"], model: DEFAULT_MODEL, pluginDir: DEFAULT_PLUGIN_DIR },
+    );
+    expect(merged.plugins.allow).toEqual(["memory-core", "photon", "openrouter"]);
   });
 
   it("parses JSON5 openclaw.json and ensures photon is present when plugins.allow is already set", () => {

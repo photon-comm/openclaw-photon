@@ -174,9 +174,13 @@ export function mergeOpenClawConfig(existing, options) {
   entries.photon = photonPlugin;
   plugins.entries = entries;
   if (Array.isArray(plugins.allow)) {
+    // The model runs through the bundled openrouter plugin, so an existing
+    // allowlist has to let it load next to photon.
     const allow = plugins.allow.filter((id) => typeof id === "string");
-    if (!allow.includes("photon")) {
-      allow.push("photon");
+    for (const id of ["photon", "openrouter"]) {
+      if (!allow.includes(id)) {
+        allow.push(id);
+      }
     }
     plugins.allow = allow;
   }
@@ -195,6 +199,20 @@ export function mergeOpenClawConfig(existing, options) {
   } else {
     photonChannel.dmPolicy = "open";
     photonChannel.allowFrom = ["*"];
+    // Anyone who texts the line reaches the agent. Unless openclaw.json says
+    // otherwise, keep it to messaging tools (no shell, files or gateway
+    // control: the container's environment holds the Photon and OpenRouter
+    // keys) and give each sender their own session.
+    const tools = isRecord(root.tools) ? root.tools : {};
+    if (tools.profile === undefined) {
+      tools.profile = "messaging";
+    }
+    root.tools = tools;
+    const session = isRecord(root.session) ? root.session : {};
+    if (session.dmScope === undefined) {
+      session.dmScope = "per-channel-peer";
+    }
+    root.session = session;
   }
   channels.photon = photonChannel;
   root.channels = channels;
@@ -256,6 +274,9 @@ export function configureOpenClaw({
     info("Photon: only the handles in PHOTON_ALLOWED_USERS can talk to the agent.");
   } else {
     info("Photon: PHOTON_ALLOWED_USERS is empty, so the agent answers every sender on this line.");
+    if (next.tools?.profile === "messaging") {
+      info("Tools: messaging only, because anyone can text this line. Set PHOTON_ALLOWED_USERS to your own handles for the full set.");
+    }
   }
   info("Variables look good. Starting OpenClaw.");
   return true;
