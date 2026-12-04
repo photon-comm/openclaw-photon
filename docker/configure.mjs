@@ -202,10 +202,24 @@ export function mergeOpenClawConfig(existing, options) {
     // Anyone who texts the line reaches the agent. Unless openclaw.json says
     // otherwise, keep it to messaging tools (no shell, files or gateway
     // control: the container's environment holds the Photon and OpenRouter
-    // keys) and give each sender their own session.
+    // keys) and give each sender their own session. The denies and the
+    // elevated switch are what `openclaw security audit` asks of an open DM
+    // policy.
     const tools = isRecord(root.tools) ? root.tools : {};
     if (tools.profile === undefined) {
       tools.profile = "messaging";
+      const deny = Array.isArray(tools.deny) ? tools.deny.filter((id) => typeof id === "string") : [];
+      for (const id of ["automations", "gateway", "plugins"]) {
+        if (!deny.includes(id)) {
+          deny.push(id);
+        }
+      }
+      tools.deny = deny;
+      const elevated = isRecord(tools.elevated) ? tools.elevated : {};
+      if (elevated.enabled === undefined) {
+        elevated.enabled = false;
+      }
+      tools.elevated = elevated;
     }
     root.tools = tools;
     const session = isRecord(root.session) ? root.session : {};

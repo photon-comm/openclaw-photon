@@ -181,7 +181,11 @@ describe("docker/configure.mjs", () => {
       dmPolicy: "open",
       enabled: true,
     });
-    expect(merged.tools).toEqual({ profile: "messaging" });
+    expect(merged.tools).toEqual({
+      deny: ["automations", "gateway", "plugins"],
+      elevated: { enabled: false },
+      profile: "messaging",
+    });
     expect(merged.session).toEqual({ dmScope: "per-channel-peer" });
   });
 
