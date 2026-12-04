@@ -195,7 +195,7 @@ export async function createPhotonGatewayKey(token, projectId, deps) {
 // iMessage lines
 export async function getPhotonImessageMode(token, projectId, deps) {
     const photon = await client(token, deps);
-    const settings = await photon.projects.platforms.getImessage({ path: { id: projectId } });
+    const settings = await photon.projects.platforms.getImessage({ path: { projectId } });
     if (settings.mode === "shared") {
         return { mode: "shared", maxUserAssignments: settings.maxUserAssignments };
     }
@@ -214,7 +214,7 @@ export async function ensurePhotonSharedLine(token, projectId, handle, deps) {
     let pageToken;
     do {
         const page = await photon.projects.platforms.imessage.assignments.list({
-            path: { id: projectId },
+            path: { projectId },
             ...(pageToken ? { query: { pageToken } } : {}),
         });
         const existing = page.assignments.find((entry) => !entry.releasedAt && normalizePhotonHandle(entry.handle) === wanted);
@@ -224,7 +224,7 @@ export async function ensurePhotonSharedLine(token, projectId, handle, deps) {
         pageToken = page.nextPageToken;
     } while (pageToken);
     const assignment = await photon.projects.platforms.imessage.assignments.create({
-        path: { id: projectId },
+        path: { projectId },
         headers: { idempotencyKey: `openclaw-assign:${projectId}:${wanted}` },
         body: { handle: wanted },
     });
@@ -236,7 +236,7 @@ export async function listPhotonDedicatedLines(token, projectId, deps) {
     let pageToken;
     do {
         const page = await photon.projects.platforms.listResources({
-            path: { id: projectId },
+            path: { projectId },
             ...(pageToken ? { query: { pageToken } } : {}),
         });
         for (const resource of page.resources) {

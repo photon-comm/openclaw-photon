@@ -2,7 +2,7 @@
 
 ## 0.2.4
 
-- Updated `@photon-ai/api` from `0.6.0` to `0.8.0` so the Photon channel starts against the current Photon Beta API. `0.6.0` required `createdByAccountId`, `createdByActorId` and `createdByActorKind` in `GET /v1/projects/:id`, which Photon no longer returns, causing `getProject()` schema validation to fail at startup.
+- Updated `@photon-ai/api` from `0.6.0` to `0.9.0` so the Photon channel starts against the current Photon Beta API. `0.6.0` required `createdByAccountId`, `createdByActorId` and `createdByActorKind` in `GET /v1/projects/:id`, which Photon no longer returns, causing `getProject()` schema validation to fail at startup and setup to stop at `Invalid response for listProjects`. `0.9.0` also reads shared-line assignments by `id`, as Photon returns them, so setup shows the line it assigned and a send to someone with no saved conversation finds their line; with `0.8.0` both failed schema validation.
 - Added Photon template support (`photon.jsonc`, `Dockerfile`, `docker/` entrypoint and configuration helpers, `icon.svg` and `.env.example`) for deploying OpenClaw with this plugin preinstalled on Railway or locally with Docker.
 
 ## 0.2.3

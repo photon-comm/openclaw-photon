@@ -50,6 +50,55 @@ describe("PhotonProjectApi.resolveConversation", () => {
   });
 });
 
+// The bodies below have the shape api.photon.codes returned on 2026-12-04; the
+// client's response validation must accept them, or startup and sends fail.
+describe("PhotonProjectApi response shapes", () => {
+  function apiReturning(body: unknown) {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+    const photon = new PhotonProjectApi("pho_prj_1", "pho_sk_test", {
+      origin: "https://api.test",
+      fetch: fetchImpl as unknown as typeof fetch,
+    });
+    return { photon, fetchImpl };
+  }
+
+  it("reads a project without createdBy fields", async () => {
+    const { photon } = apiReturning({
+      agentProfile: { avatarUrl: "https://assets.test/a.png", firstName: "Agent", lastName: null },
+      billingInitialization: "completed",
+      createdAt: "2026-12-04T09:27:20.114Z",
+      deletedAt: null,
+      name: "OpenClaw",
+      organizationId: "pho_org_1",
+      projectId: "pho_prj_1",
+      slug: "openclaw-740a12",
+      updatedAt: "2026-12-04T09:27:20.114Z",
+    });
+    await expect(photon.getProject()).resolves.toEqual({ projectId: "pho_prj_1", name: "OpenClaw" });
+  });
+
+  it("reads shared-line assignments identified by id", async () => {
+    const { photon, fetchImpl } = apiReturning({
+      assignments: [
+        {
+          assignedPhoneNumber: "+15550000001",
+          createdAt: "2026-12-04T09:27:27.832Z",
+          handle: "+15551234567",
+          id: "pho_asg_1",
+          optIn: { state: "pending" },
+          platform: "imessage",
+          projectId: "pho_prj_1",
+          updatedAt: "2026-12-04T09:27:27.832Z",
+        },
+      ],
+    });
+    await expect(photon.listAssignments()).resolves.toEqual([{ handle: "+15551234567", line: "+15550000001" }]);
+    const [request] = fetchImpl.mock.calls[0] as unknown as [Request | string];
+    const url = typeof request === "string" ? request : request.url;
+    expect(url).toBe("https://api.test/v1/projects/pho_prj_1/platforms/imessage/assignments");
+  });
+});
+
 describe("PhotonProjectApi.upload", () => {
   it("posts multipart/related with the metadata part first", async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ id: "pho_att_1" }), { status: 201 }));

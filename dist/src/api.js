@@ -162,7 +162,7 @@ export class PhotonProjectApi {
         let pageToken;
         do {
             const page = await this.photon.projects.platforms.imessage.assignments.list({
-                path: { id: this.projectId },
+                path: { projectId: this.projectId },
                 ...(pageToken ? { query: { pageToken } } : {}),
             });
             for (const assignment of page.assignments) {
@@ -180,7 +180,7 @@ export class PhotonProjectApi {
         let pageToken;
         do {
             const page = await this.photon.projects.platforms.listResources({
-                path: { id: this.projectId },
+                path: { projectId: this.projectId },
                 ...(pageToken ? { query: { pageToken } } : {}),
             });
             for (const resource of page.resources) {

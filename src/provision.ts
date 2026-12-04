@@ -202,14 +202,14 @@ export function photonProjectSlug(name: string, suffix = randomBytes(3).toString
  * Photon is still working on it; until then line settings and assignments
  * answer 503. A project without the field is ready.
  */
-export function photonBillingSettled(state: string | null | undefined): boolean {
+export function photonBillingSettled(state: unknown): boolean {
   return state !== "pending" && state !== "retry_required";
 }
 
 async function waitForPhotonBilling(
   photon: Photon,
   projectId: string,
-  initial: string | null | undefined,
+  initial: unknown,
   deps?: PhotonProvisionDeps,
 ): Promise<void> {
   const { sleep, now } = resolveDeps(deps);
@@ -280,7 +280,7 @@ export async function getPhotonImessageMode(
   deps?: PhotonProvisionDeps,
 ): Promise<PhotonImessageMode> {
   const photon = await client(token, deps);
-  const settings = await photon.projects.platforms.getImessage({ path: { id: projectId } });
+  const settings = await photon.projects.platforms.getImessage({ path: { projectId } });
   if (settings.mode === "shared") {
     return { mode: "shared", maxUserAssignments: settings.maxUserAssignments };
   }
@@ -305,7 +305,7 @@ export async function ensurePhotonSharedLine(
   let pageToken: string | undefined;
   do {
     const page = await photon.projects.platforms.imessage.assignments.list({
-      path: { id: projectId },
+      path: { projectId },
       ...(pageToken ? { query: { pageToken } } : {}),
     });
     const existing = page.assignments.find(
@@ -317,7 +317,7 @@ export async function ensurePhotonSharedLine(
     pageToken = page.nextPageToken;
   } while (pageToken);
   const assignment = await photon.projects.platforms.imessage.assignments.create({
-    path: { id: projectId },
+    path: { projectId },
     headers: { idempotencyKey: `openclaw-assign:${projectId}:${wanted}` },
     body: { handle: wanted },
   });
@@ -334,7 +334,7 @@ export async function listPhotonDedicatedLines(
   let pageToken: string | undefined;
   do {
     const page = await photon.projects.platforms.listResources({
-      path: { id: projectId },
+      path: { projectId },
       ...(pageToken ? { query: { pageToken } } : {}),
     });
     for (const resource of page.resources) {
