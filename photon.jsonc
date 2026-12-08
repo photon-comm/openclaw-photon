@@ -48,7 +48,10 @@
 
   "hosts": {
     "railway": {
-      "build": { "type": "dockerfile", "path": "Dockerfile" },
+      "build": {
+        "type": "image",
+        "image": "ghcr.io/photon-comm/openclaw-photon:sha-fa89111cf234@sha256:6f89e93486747f0dcb1d9a0fb36189fc6dc020c947e6ff6f8e591f0ac5ccfba7",
+      },
       // OpenClaw's config, sessions, memory, workspace and Photon stream cursor live here.
       "volumes": [{ "mountPath": "/home/node/.openclaw", "sizeMB": 1024 }],
       // Two gateways on one Photon project would both answer every message.

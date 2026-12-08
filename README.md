@@ -210,6 +210,8 @@ The container validates these variables on every boot without printing secret va
 
 The `Dockerfile` pins the official `ghcr.io/openclaw/openclaw:2026.11.3` image by tag and multi-arch digest (matching `package.json`'s `openclaw.build.openclawVersion`). To upgrade OpenClaw, update the tag and digest together.
 
+For Railway deploys, `hosts.railway.build` points to a prebuilt multi-arch (`linux/amd64`, `linux/arm64`) image on GitHub Container Registry (`ghcr.io/photon-comm/openclaw-photon`), pinned by tag and digest so Railway pulls it directly instead of rebuilding the `Dockerfile`. Pushes to `main` that change container inputs run `.github/workflows/docker.yml`, publish a new image index tagged `sha-` plus the first 12 characters of the commit, and print the pinned reference in the workflow Job Summary for updating `photon.jsonc`.
+
 ## Development
 
 ```bash
@@ -226,7 +228,7 @@ OpenClaw installs plugins from git without running build scripts, so the compile
 
 The package is `@photon-ai/openclaw` on npm and on ClawHub.
 
-1. Raise `version` in `package.json` (and `photon.jsonc` when releasing a template update), add it to `CHANGELOG.md`, run `npm install --package-lock-only` and `npm run build`, and merge.
+1. Raise `version` in `package.json`, add it to `CHANGELOG.md`, run `npm install --package-lock-only` and `npm run build`, and merge. When releasing a template update as well, wait for the **Docker** workflow on `main` to publish the new multi-arch image, then set `hosts.railway.build.image` in `photon.jsonc` to the pinned reference from its Job Summary and raise `version` there to match `package.json`.
 2. Publish a GitHub release tagged `v` plus that version (for example `v0.2.4`). The **Release to npm** workflow publishes it to npm.
 3. Run **Release to ClawHub** on the same tag: `gh workflow run clawhub.yml --ref v0.2.4 -f tag=v0.2.4`. ClawHub refuses a trusted publish from a run started on another ref, such as `main`.
 
