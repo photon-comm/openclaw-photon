@@ -205,7 +205,7 @@ jobs:
             --metadata-file "$RUNNER_TEMP/index-metadata.json" \
             "${refs[@]}"
 
-          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/index-metadata.json")
+          digest=$(jq -er '."containerimage.descriptor".digest' "$RUNNER_TEMP/index-metadata.json")
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::Unexpected index digest: $digest"
             exit 1
