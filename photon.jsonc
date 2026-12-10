@@ -50,7 +50,7 @@
     "railway": {
       "build": {
         "type": "image",
-        "image": "ghcr.io/photon-comm/openclaw-photon:sha-fa89111cf234@sha256:6f89e93486747f0dcb1d9a0fb36189fc6dc020c947e6ff6f8e591f0ac5ccfba7",
+        "image": "ghcr.io/photon-comm/openclaw-photon:sha-851a6b009e5b@sha256:393be4014adffb19c5d5c4e616009d1c40103707af953b3c05f37eb6877df68b",
       },
       // OpenClaw's config, sessions, memory, workspace and Photon stream cursor live here.
       "volumes": [{ "mountPath": "/home/node/.openclaw", "sizeMB": 1024 }],
