@@ -106,7 +106,8 @@ describe("PhotonProjectApi.upload", () => {
       origin: "https://api.test",
       fetch: fetchImpl as unknown as typeof fetch,
     });
-    const id = await photon.upload({ buffer: Buffer.from("abc"), contentType: "image/png", fileName: "a.png" });
+    // Not hex, so it can't turn up inside the random boundary.
+    const id = await photon.upload({ buffer: Buffer.from("xyz"), contentType: "image/png", fileName: "a.png" });
     expect(id).toBe("pho_att_1");
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.test/v1/projects/pho_prj_1/attachments");
@@ -115,7 +116,7 @@ describe("PhotonProjectApi.upload", () => {
     expect(headers.Authorization).toBe("Bearer pho_sk_test");
     const body = (init.body as Buffer).toString();
     expect(body).toContain('{"contentType":"image/png","sizeBytes":3,"filename":"a.png"}');
-    expect(body.indexOf("application/json")).toBeLessThan(body.indexOf("abc"));
+    expect(body.indexOf("application/json")).toBeLessThan(body.indexOf("xyz"));
   });
 });
 
