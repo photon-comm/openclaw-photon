@@ -211,8 +211,9 @@ export class PhotonProjectApi {
     async createOrGetSpace(agentUserId, peerUserId) {
         const space = await this.photon.projects.createOrGetSpace({
             path: { id: this.projectId },
-            // A fresh key per call: a replayed key would answer the same 202 again,
-            // and Photon converges a DM by its participants anyway.
+            // A fresh key per call: replaying a key returns the Space stored for it,
+            // which would hand a stale-conversation retry the same Space back. Photon
+            // converges a DM by its participants, so a new key still finds it.
             headers: { idempotencyKey: `openclaw-space:${randomUUID()}` },
             // iMessage uses the first participant as the creator: the line.
             body: { platform: "imessage", participantIds: [agentUserId, peerUserId] },
