@@ -119,6 +119,94 @@ describe("PhotonProjectApi.upload", () => {
   });
 });
 
+describe("PhotonProjectApi typing and read receipts", () => {
+  const conversation = { spaceId: "pho_spc_1", agentUserId: "pho_usr_line" };
+
+  function apiAnswering(response: () => Response) {
+    const fetchImpl = vi.fn(async (_request: Request) => response());
+    const photon = new PhotonProjectApi("pho_prj_1", "pho_sk_test", {
+      origin: "https://api.test",
+      fetch: fetchImpl as unknown as typeof fetch,
+    });
+    return { photon, fetchImpl };
+  }
+
+  it("sends typing as typing content", async () => {
+    const { photon, fetchImpl } = apiAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            id: "pho_msg_2",
+            projectId: "pho_prj_1",
+            platform: "imessage",
+            status: "dispatched",
+            space: {
+              id: "pho_spc_1",
+              projectId: "pho_prj_1",
+              kind: "direct",
+              platform: "imessage",
+              participantIds: ["pho_usr_line", "pho_usr_peer"],
+              details: {},
+              metadata: {},
+            },
+            sentBy: {
+              id: "pho_usr_line",
+              projectId: "pho_prj_1",
+              handle: "+15550000001",
+              kind: "agent",
+              platform: "imessage",
+              details: {},
+              metadata: {},
+            },
+            content: { type: "typing", active: true },
+            createdAt: "2026-12-10T03:00:00.000Z",
+            updatedAt: "2026-12-10T03:00:00.000Z",
+            deletedAt: null,
+            metadata: {},
+            timestamps: { dispatchedAt: "2026-12-10T03:00:00.000Z" },
+          }),
+          { status: 202 },
+        ),
+    );
+    await photon.setTyping(conversation, true);
+    await photon.setTyping(conversation, false);
+
+    const sent = await Promise.all(
+      fetchImpl.mock.calls.map(async ([request]) => ({
+        url: request.url,
+        method: request.method,
+        body: await request.json(),
+      })),
+    );
+    expect(sent).toEqual([
+      {
+        url: "https://api.test/v1/projects/pho_prj_1/messages",
+        method: "POST",
+        body: { spaceId: "pho_spc_1", senderId: "pho_usr_line", content: { type: "typing", active: true } },
+      },
+      {
+        url: "https://api.test/v1/projects/pho_prj_1/messages",
+        method: "POST",
+        body: { spaceId: "pho_spc_1", senderId: "pho_usr_line", content: { type: "typing", active: false } },
+      },
+    ]);
+  });
+
+  it("marks the message's Space read", async () => {
+    const { photon, fetchImpl } = apiAnswering(() => new Response(null, { status: 204 }));
+    await photon.markRead("pho_spc_1", "pho_msg_1");
+
+    const [request] = fetchImpl.mock.calls[0];
+    expect(`${request.method} ${request.url}`).toBe("POST https://api.test/v1/projects/pho_prj_1/spaces/pho_spc_1/read");
+    expect(request.headers.get("idempotency-key")).toBe("openclaw-read:pho_msg_1");
+  });
+
+  it("explains a Space Photon is still creating", async () => {
+    const { photon } = apiAnswering(() => new Response(null, { status: 202 }));
+    await expect(photon.createOrGetSpace("pho_usr_line", "pho_usr_peer")).rejects.toThrow(/still creating/);
+  });
+});
+
 describe("PhotonClient", () => {
   it("reuses the conversation an inbound message arrived in", async () => {
     const client = new PhotonClient({ accountId: "default", projectId: "pho_prj_1", apiKey: "k" });

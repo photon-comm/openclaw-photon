@@ -84,8 +84,9 @@ export class PhotonClient {
         const conversation = await this.conversationFor(handle);
         await this.api.setTyping(conversation, typing);
     }
-    async markRead(messageId) {
-        await this.api.markRead(messageId);
+    async markRead(handle, messageId) {
+        const conversation = await this.conversationFor(handle);
+        await this.api.markRead(conversation.spaceId, messageId);
     }
 }
 export { describePhotonError };

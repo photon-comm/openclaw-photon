@@ -122,8 +122,9 @@ export class PhotonClient {
     await this.api.setTyping(conversation, typing);
   }
 
-  async markRead(messageId: string): Promise<void> {
-    await this.api.markRead(messageId);
+  async markRead(handle: string, messageId: string): Promise<void> {
+    const conversation = await this.conversationFor(handle);
+    await this.api.markRead(conversation.spaceId, messageId);
   }
 }
 
