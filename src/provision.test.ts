@@ -1,6 +1,7 @@
 // Photon tests cover the setup sign-in and project helpers.
 import { describe, expect, it, vi } from "vitest";
 import {
+  createPhotonGatewayKey,
   createPhotonProject,
   listPhotonProjects,
   photonProjectSlug,
@@ -187,6 +188,31 @@ describe("existing projects", () => {
     await waitForPhotonProject("token", "pho_prj_1", { fetchImpl: fetchImpl as unknown as typeof fetch, ...deps });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(sleeps).toEqual([2000]);
+  });
+});
+
+describe("createPhotonGatewayKey", () => {
+  it("reads the key Photon creates", async () => {
+    const fetchImpl = vi.fn(async () =>
+      json(201, {
+        apiKeyId: "pho_key_1",
+        createdAt: "2026-12-10T03:00:00.000Z",
+        createdByAccountId: "pho_acc_1",
+        expiresAt: null,
+        managedBy: null,
+        name: "OpenClaw gateway (host)",
+        permissions: ["project:read", "project:write", "platforms:read"],
+        permissionsUpdatedAt: null,
+        projectId: "pho_prj_1",
+        revokedAt: null,
+        secret: "pho_sk_secret",
+      }),
+    );
+    const key = await createPhotonGatewayKey("token", "pho_prj_1", {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(key).toMatchObject({ apiKeyId: "pho_key_1", secret: "pho_sk_secret" });
+    expect(requests(fetchImpl)).toEqual(["POST /v1/projects/pho_prj_1/api-keys"]);
   });
 });
 

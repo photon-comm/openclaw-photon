@@ -266,8 +266,8 @@ export async function handlePhotonInbound(params: {
   });
 
   const client = getActivePhotonClient(account.accountId);
-  // The agent has picked the message up: show it as read.
-  await client?.markRead(message.messageId).catch((err: unknown) => {
+  // The agent has picked the message up: show the conversation as read.
+  await client?.markRead(replyTarget, message.messageId).catch((err: unknown) => {
     runtime.log?.(`photon: read receipt failed: ${describePhotonError(err)}`);
   });
   await core.channel.inbound.dispatchReply({

@@ -268,7 +268,10 @@ export async function createPhotonGatewayKey(
     headers: { idempotencyKey: `openclaw-key:${randomUUID()}` },
     body: { name, permissions: PHOTON_GATEWAY_KEY_PERMISSIONS },
   });
-  return { apiKeyId: created.apiKey.apiKeyId, secret: created.secret, name };
+  if (!created.secret) {
+    throw new Error("Photon created the gateway key but returned no secret.");
+  }
+  return { apiKeyId: created.apiKeyId, secret: created.secret, name };
 }
 
 // ---------------------------------------------------------------------------

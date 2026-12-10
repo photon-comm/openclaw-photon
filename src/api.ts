@@ -93,7 +93,7 @@ export class PhotonProjectApi {
   async sendText(conversation: PhotonConversation, text: string): Promise<{ id: string }> {
     const message = await this.photon.projects.sendMessage({
       path: { id: this.projectId },
-      headers: { "idempotency-key": `openclaw-text:${randomUUID()}` },
+      headers: { idempotencyKey: `openclaw-text:${randomUUID()}` },
       body: {
         spaceId: conversation.spaceId,
         senderId: conversation.agentUserId,
@@ -110,7 +110,7 @@ export class PhotonProjectApi {
     const attachmentId = await this.upload(file);
     const message = await this.photon.projects.sendMessage({
       path: { id: this.projectId },
-      headers: { "idempotency-key": `openclaw-file:${attachmentId}` },
+      headers: { idempotencyKey: `openclaw-file:${attachmentId}` },
       body: {
         spaceId: conversation.spaceId,
         senderId: conversation.agentUserId,
@@ -188,16 +188,21 @@ export class PhotonProjectApi {
   }
 
   async setTyping(conversation: PhotonConversation, typing: boolean): Promise<void> {
-    await this.photon.projects.setSpaceTyping({
-      path: { id: this.projectId, spaceId: conversation.spaceId },
-      body: { senderId: conversation.agentUserId, typing },
+    await this.photon.projects.sendMessage({
+      path: { id: this.projectId },
+      headers: { idempotencyKey: `openclaw-typing:${randomUUID()}` },
+      body: {
+        spaceId: conversation.spaceId,
+        senderId: conversation.agentUserId,
+        content: { type: "typing", active: typing },
+      },
     });
   }
 
-  async markRead(messageId: string): Promise<void> {
-    await this.photon.projects.markMessageRead({
-      path: { id: this.projectId, messageId },
-      headers: { "idempotency-key": `openclaw-read:${messageId}` },
+  async markRead(spaceId: string, messageId: string): Promise<void> {
+    await this.photon.projects.markSpaceRead({
+      path: { id: this.projectId, spaceId },
+      headers: { idempotencyKey: `openclaw-read:${messageId}` },
     });
   }
 
@@ -256,10 +261,17 @@ export class PhotonProjectApi {
   async createOrGetSpace(agentUserId: string, peerUserId: string): Promise<string> {
     const space = await this.photon.projects.createOrGetSpace({
       path: { id: this.projectId },
-      headers: { "idempotency-key": `openclaw-space:${agentUserId}:${peerUserId}` },
+      // A fresh key per call: replaying a key returns the Space stored for it,
+      // which would hand a stale-conversation retry the same Space back. Photon
+      // converges a DM by its participants, so a new key still finds it.
+      headers: { idempotencyKey: `openclaw-space:${randomUUID()}` },
       // iMessage uses the first participant as the creator: the line.
       body: { platform: "imessage", participantIds: [agentUserId, peerUserId] },
     });
+    // 202 with no body: Photon is still creating the Space.
+    if (!space) {
+      throw new Error("Photon is still creating this conversation; try again shortly.");
+    }
     return String(space.id);
   }
 
