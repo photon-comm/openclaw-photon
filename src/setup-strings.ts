@@ -7,7 +7,7 @@ const STRINGS = {
   "wizard.photon.helpDeviceLogin":
     "Sign in with Photon and setup picks or creates a project, creates an API key for the gateway and gives you an iMessage number to text.",
   "wizard.photon.helpProjectCredentials":
-    "Already have a key? Use the project ID from Settings and an API key with project:read, project:write and platforms:read from API keys, at https://app.beta.photon.codes.",
+    "Already have a key? Use the project ID from Settings and an API key with project:read, project:write, platforms:read and models:use from API keys, at https://app.beta.photon.codes.",
   "wizard.photon.helpEnvVars":
     "Or set PHOTON_PROJECT_ID and PHOTON_API_KEY in the gateway's environment.",
   "wizard.photon.deviceLoginPrompt": "Sign in with Photon now? (recommended)",

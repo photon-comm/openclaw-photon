@@ -25,7 +25,7 @@ export type PhotonAccountConfig = {
   defaultAccount?: string;
   /** Photon Beta project id (`pho_prj_...`). */
   projectId?: string;
-  /** Project API key (`pho_sk_...`) with project:read, project:write and platforms:read. */
+  /** Project API key (`pho_sk_...`) with project:read, project:write, platforms:read and models:use. */
   apiKey?: SecretInput;
   /**
    * Stable (Spectrum) project secret from v0.1. Not used since v0.2, which

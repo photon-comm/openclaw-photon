@@ -14,8 +14,13 @@ import { hostname } from "node:os";
 import { normalizePhotonHandle } from "./normalize.js";
 import { photonApiOrigin } from "./origin.js";
 export const DEFAULT_PHOTON_PROJECT_NAME = "OpenClaw";
-/** What the gateway does: read events and messages, send, read line settings. */
-export const PHOTON_GATEWAY_KEY_PERMISSIONS = ["project:read", "project:write", "platforms:read"];
+/** What the gateway does: read events and messages, send, read line settings, call models. */
+export const PHOTON_GATEWAY_KEY_PERMISSIONS = [
+    "project:read",
+    "project:write",
+    "platforms:read",
+    "models:use",
+];
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const DEFAULT_POLL_INTERVAL_S = 5;
 const DEFAULT_EXPIRES_IN_S = 900;

@@ -1,15 +1,69 @@
 #!/usr/bin/env node
-// Validates required environment variables and merges Photon + OpenRouter
-// template settings into OpenClaw's openclaw.json without writing any secrets
-// to disk. Secret values are never printed; only variable names are.
+// Validates required environment variables and merges Photon AI Gateway (or
+// optional OpenRouter) template settings into OpenClaw's openclaw.json without
+// writing any secrets to disk. Secret values are never printed; only variable
+// names are.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const DEFAULT_MODEL = "openrouter/openai/gpt-5-mini";
+export const DEFAULT_MODEL = "photon/interaction";
+export const DEFAULT_OPENROUTER_MODEL = "openrouter/openai/gpt-5-mini";
+export const DEFAULT_PHOTON_API_ORIGIN = "https://api.photon.codes";
 export const DEFAULT_PLUGIN_DIR = "/opt/openclaw-photon";
+
+export const PHOTON_CATALOG_MODELS = [
+  {
+    id: "photon/interaction",
+    name: "Photon Interaction",
+    reasoning: false,
+    input: ["text", "image"],
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+  {
+    id: "anthropic/claude-sonnet-5.5",
+    name: "Claude Sonnet 5.5",
+    reasoning: true,
+    input: ["text", "image"],
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+  {
+    id: "openai/gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    reasoning: true,
+    input: ["text", "image"],
+    contextWindow: 1_050_000,
+    maxTokens: 128_000,
+  },
+  {
+    id: "google/gemini-3.8-flash",
+    name: "Gemini 3.8 Flash",
+    reasoning: true,
+    input: ["text", "image"],
+    contextWindow: 1_000_000,
+    maxTokens: 65_535,
+  },
+  {
+    id: "anthropic/claude-haiku-5.5",
+    name: "Claude Haiku 5.5",
+    reasoning: true,
+    input: ["text", "image"],
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+  {
+    id: "deepseek/deepseek-v4.1-flash-1017",
+    name: "DeepSeek V4.1 Flash 1017",
+    reasoning: true,
+    input: ["text"],
+    contextWindow: 1_048_576,
+    maxTokens: 262_144,
+  },
+];
 
 const WORKSPACE_IDENTITY = `- **Name:** OpenClaw
 
@@ -58,7 +112,6 @@ const REQUIRED_DESCRIPTIONS = {
   PHOTON_PROJECT_ID:
     "your Photon project id (pho_prj_...). Copy it from your project in the Photon Beta dashboard, https://app.beta.photon.codes",
   PHOTON_API_KEY: "the project API key (pho_sk_...) for that project, from the same place.",
-  OPENROUTER_API_KEY: "create a key at https://openrouter.ai/settings/keys",
 };
 
 function isRecord(value) {
@@ -80,12 +133,47 @@ export function isValidHandle(handle) {
   return E164_RE.test(handle) || EMAIL_RE.test(handle);
 }
 
-export function resolveModel(raw) {
+export function buildGatewayBaseUrl(rawOrigin, projectId) {
+  const origin = (rawOrigin?.trim() || DEFAULT_PHOTON_API_ORIGIN)
+    .replace(/\/+$/, "")
+    .replace(/\/v1$/, "");
+  return `${origin}/v1/projects/${projectId}/ai/v1`;
+}
+
+export function resolveOpenRouterModel(raw) {
   const value = (raw ?? "").trim();
-  if (!value) {
-    return DEFAULT_MODEL;
+  if (!value || value === DEFAULT_MODEL) {
+    return DEFAULT_OPENROUTER_MODEL;
   }
   return value.startsWith("openrouter/") ? value : `openrouter/${value}`;
+}
+
+export function resolveModel(raw, { hasOpenRouterKey = false } = {}) {
+  const value = (raw ?? "").trim();
+  if (hasOpenRouterKey) {
+    return resolveOpenRouterModel(value);
+  }
+  const modelId = value || DEFAULT_MODEL;
+  return `photon/${modelId}`;
+}
+
+export function buildPhotonProviderModels(selectedModelId) {
+  const models = PHOTON_CATALOG_MODELS.map((entry) => ({
+    ...entry,
+    compat: { sendSessionAffinityHeaders: true },
+  }));
+  if (selectedModelId && !models.some((entry) => entry.id === selectedModelId)) {
+    models.push({
+      id: selectedModelId,
+      name: selectedModelId,
+      reasoning: false,
+      input: ["text", "image"],
+      contextWindow: 128_000,
+      maxTokens: 65_535,
+      compat: { sendSessionAffinityHeaders: true },
+    });
+  }
+  return models;
 }
 
 export function validateEnv(env) {
@@ -133,10 +221,22 @@ export function validateEnv(env) {
     }
   }
 
-  const rawModel = (env.OPENCLAW_MODEL ?? "").trim();
-  const model = resolveModel(rawModel);
-  if (rawModel && (WHITESPACE_RE.test(rawModel) || !/^openrouter\/.+$/.test(model))) {
-    errors.push(`OPENCLAW_MODEL must be an OpenRouter model id with no spaces, like ${DEFAULT_MODEL}.`);
+  const openRouterKey = (env.OPENROUTER_API_KEY ?? "").trim();
+  const providerMode = openRouterKey ? "openrouter" : "photon";
+  const envModel = (env.MODEL ?? "").trim();
+  const legacyModel = (env.OPENCLAW_MODEL ?? "").trim();
+  // OPENCLAW_MODEL names an OpenRouter model (openrouter/openai/gpt-5-mini by default), so
+  // it only applies with an OpenRouter key. Photon AI Gateway reads MODEL.
+  const rawModel = openRouterKey
+    ? envModel && envModel !== DEFAULT_MODEL
+      ? envModel
+      : legacyModel || envModel
+    : envModel;
+  const model = resolveModel(rawModel, { hasOpenRouterKey: Boolean(openRouterKey) });
+  if (rawModel && (WHITESPACE_RE.test(rawModel) || (openRouterKey && !/^openrouter\/.+$/.test(model)))) {
+    const name = rawModel === envModel ? "MODEL" : "OPENCLAW_MODEL";
+    const example = openRouterKey ? DEFAULT_OPENROUTER_MODEL : DEFAULT_MODEL;
+    errors.push(`${name} must be a valid model id with no spaces, like ${example}.`);
   }
 
   const rawOrigin = (env.PHOTON_API_ORIGIN ?? "").trim();
@@ -151,16 +251,24 @@ export function validateEnv(env) {
     }
   }
 
+  const projectId = (env.PHOTON_PROJECT_ID ?? "").trim();
+  const gatewayBaseUrl = projectId ? buildGatewayBaseUrl(rawOrigin, projectId) : undefined;
+  const gatewayModelId = rawModel || DEFAULT_MODEL;
+
   return {
     allowedUsers,
     errors,
+    gatewayBaseUrl,
+    gatewayModelId,
     model,
     ok: errors.length === 0,
+    providerMode,
   };
 }
 
 export function mergeOpenClawConfig(existing, options) {
   const root = isRecord(existing) ? structuredClone(existing) : {};
+  const providerMode = options.providerMode ?? (options.gatewayBaseUrl ? "photon" : "openrouter");
 
   const gateway = isRecord(root.gateway) ? root.gateway : {};
   gateway.mode = "local";
@@ -177,6 +285,22 @@ export function mergeOpenClawConfig(existing, options) {
   agents.defaults = defaults;
   root.agents = agents;
 
+  if (providerMode === "photon" && options.gatewayBaseUrl) {
+    const modelsConfig = isRecord(root.models) ? root.models : {};
+    const providers = isRecord(modelsConfig.providers) ? modelsConfig.providers : {};
+    const selectedId = options.gatewayModelId ?? options.model.replace(/^photon\//, "");
+    providers.photon = {
+      baseUrl: options.gatewayBaseUrl,
+      // An env SecretRef, not "${PHOTON_API_KEY}": OpenClaw's doctor copies
+      // substituted plaintext keys into its SQLite on the volume, and skips refs.
+      apiKey: { source: "env", provider: "default", id: "PHOTON_API_KEY" },
+      api: "openai-completions",
+      models: buildPhotonProviderModels(selectedId),
+    };
+    modelsConfig.providers = providers;
+    root.models = modelsConfig;
+  }
+
   const plugins = isRecord(root.plugins) ? root.plugins : {};
   const load = isRecord(plugins.load) ? plugins.load : {};
   const paths = Array.isArray(load.paths) ? load.paths.filter((p) => typeof p === "string") : [];
@@ -192,10 +316,9 @@ export function mergeOpenClawConfig(existing, options) {
   entries.photon = photonPlugin;
   plugins.entries = entries;
   if (Array.isArray(plugins.allow)) {
-    // The model runs through the bundled openrouter plugin, so an existing
-    // allowlist has to let it load next to photon.
     const allow = plugins.allow.filter((id) => typeof id === "string");
-    for (const id of ["photon", "openrouter"]) {
+    const requiredPlugins = providerMode === "openrouter" ? ["photon", "openrouter"] : ["photon"];
+    for (const id of requiredPlugins) {
       if (!allow.includes(id)) {
         allow.push(id);
       }
@@ -219,10 +342,9 @@ export function mergeOpenClawConfig(existing, options) {
     photonChannel.allowFrom = ["*"];
     // Anyone who texts the line reaches the agent. Unless openclaw.json says
     // otherwise, keep it to messaging tools (no shell, files or gateway
-    // control: the container's environment holds the Photon and OpenRouter
-    // keys) and give each sender their own session. The denies and the
-    // elevated switch are what `openclaw security audit` asks of an open DM
-    // policy.
+    // control: the container's environment holds the Photon and optional
+    // OpenRouter keys). The denies and the elevated switch are what
+    // `openclaw security audit` asks of an open DM policy.
     const tools = isRecord(root.tools) ? root.tools : {};
     if (tools.profile === undefined) {
       tools.profile = "messaging";
@@ -292,8 +414,11 @@ export function configureOpenClaw({
 
   const next = mergeOpenClawConfig(existing, {
     allowedUsers: checked.allowedUsers,
+    gatewayBaseUrl: checked.gatewayBaseUrl,
+    gatewayModelId: checked.gatewayModelId,
     model: checked.model,
     pluginDir,
+    providerMode: checked.providerMode,
   });
 
   const tmpPath = `${configPath}.template-tmp`;
@@ -312,7 +437,11 @@ export function configureOpenClaw({
     }
   }
 
-  info(`Model: ${checked.model} through OpenRouter.`);
+  info(
+    checked.providerMode === "openrouter"
+      ? `Model: ${checked.model} through OpenRouter.`
+      : `Model: ${checked.gatewayModelId} through Photon AI Gateway.`,
+  );
   if (checked.allowedUsers.length > 0) {
     info("Photon: only the handles in PHOTON_ALLOWED_USERS can talk to the agent.");
   } else {

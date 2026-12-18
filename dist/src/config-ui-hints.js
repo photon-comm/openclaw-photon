@@ -9,7 +9,7 @@ export const photonChannelConfigUiHints = {
     },
     apiKey: {
         label: "Photon API key",
-        help: "Project API key (pho_sk_...) with project:read, project:write and platforms:read, from API keys at https://app.beta.photon.codes.",
+        help: "Project API key (pho_sk_...) with project:read, project:write, platforms:read and models:use, from API keys at https://app.beta.photon.codes.",
         sensitive: true,
     },
     projectSecret: {

@@ -11,6 +11,9 @@
   "channels": [
     "photon"
   ],
+  "providers": [
+    "photon"
+  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -382,7 +385,7 @@
         },
         "apiKey": {
           "label": "Photon API key",
-          "help": "Project API key (pho_sk_...) with project:read, project:write and platforms:read, from API keys at https://app.beta.photon.codes.",
+          "help": "Project API key (pho_sk_...) with project:read, project:write, platforms:read and models:use, from API keys at https://app.beta.photon.codes.",
           "sensitive": true
         },
         "projectSecret": {
@@ -399,8 +402,8 @@
           "help": "Phone numbers in E.164 format (for example +15551234567) or iMessage emails that can message the agent."
         },
         "reactions": {
-          "label": "Tapback status",
-          "help": "Tapback 👀 while the agent works and 👍 or 👎 when it finishes. Off by default."
+          "label": "Tapback status (v0.1 only)",
+          "help": "Ignored since v0.2: Photon Beta doesn't send tapbacks yet (v0.1 on Stable did)."
         }
       },
       "label": "Photon",
