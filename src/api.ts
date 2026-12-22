@@ -6,7 +6,8 @@
 // line (agent User) for a handle. Plain request/response; the live event
 // stream lives in events.ts.
 import { randomUUID } from "node:crypto";
-import { ApiError, Photon, PhotonError, ResponseValidationError } from "@photon-ai/api";
+import { ApiError, PhotonError, ResponseValidationError } from "@photon-ai/api";
+import { API_VERSION, Photon } from "./photon-version.js";
 import { normalizePhotonHandle } from "./normalize.js";
 import { photonApiOrigin } from "./origin.js";
 
@@ -66,6 +67,14 @@ export type PhotonDownloadedAttachment = {
 
 type FetchLike = typeof globalThis.fetch;
 
+/**
+ * A record's id. The client hands back a record it can't type for this API date
+ * (an unknown platform) as `{ platform: "UNKNOWN", raw }`, with the id in `raw`.
+ */
+function recordId(record: { id: string } | { raw: { id: string } }): string {
+  return "id" in record ? record.id : record.raw.id;
+}
+
 export class PhotonProjectApi {
   readonly photon: Photon;
   private readonly origin: string;
@@ -92,7 +101,7 @@ export class PhotonProjectApi {
 
   async sendText(conversation: PhotonConversation, text: string): Promise<{ id: string }> {
     const message = await this.photon.projects.sendMessage({
-      path: { id: this.projectId },
+      path: { projectId: this.projectId },
       headers: { idempotencyKey: `openclaw-text:${randomUUID()}` },
       body: {
         spaceId: conversation.spaceId,
@@ -100,7 +109,7 @@ export class PhotonProjectApi {
         content: { type: "text", format: "plain", text },
       },
     });
-    return { id: String(message.id) };
+    return { id: recordId(message) };
   }
 
   async sendFile(
@@ -109,7 +118,7 @@ export class PhotonProjectApi {
   ): Promise<{ id: string }> {
     const attachmentId = await this.upload(file);
     const message = await this.photon.projects.sendMessage({
-      path: { id: this.projectId },
+      path: { projectId: this.projectId },
       headers: { idempotencyKey: `openclaw-file:${attachmentId}` },
       body: {
         spaceId: conversation.spaceId,
@@ -117,7 +126,7 @@ export class PhotonProjectApi {
         content: { type: "attachment", attachmentId },
       },
     });
-    return { id: String(message.id) };
+    return { id: recordId(message) };
   }
 
   /**
@@ -146,6 +155,7 @@ export class PhotonProjectApi {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.apiKey}`,
+          "Photon-Version": API_VERSION,
           // Photon refuses any parameter other than the boundary.
           "Content-Type": `multipart/related; boundary=${boundary}`,
           "Idempotency-Key": `openclaw-upload:${randomUUID()}`,
@@ -170,7 +180,7 @@ export class PhotonProjectApi {
   }
 
   async downloadAttachment(attachmentId: string): Promise<PhotonDownloadedAttachment> {
-    const path = { id: this.projectId, attachmentId };
+    const path = { projectId: this.projectId, attachmentId };
     const meta = await this.photon.projects.getAttachment({ path });
     const blob = await this.photon.projects.downloadAttachment({ path });
     return {
@@ -182,14 +192,14 @@ export class PhotonProjectApi {
 
   async attachmentSize(attachmentId: string): Promise<number | undefined> {
     const meta = await this.photon.projects.getAttachment({
-      path: { id: this.projectId, attachmentId },
+      path: { projectId: this.projectId, attachmentId },
     });
     return typeof meta.sizeBytes === "number" ? meta.sizeBytes : undefined;
   }
 
   async setTyping(conversation: PhotonConversation, typing: boolean): Promise<void> {
     await this.photon.projects.sendMessage({
-      path: { id: this.projectId },
+      path: { projectId: this.projectId },
       headers: { idempotencyKey: `openclaw-typing:${randomUUID()}` },
       body: {
         spaceId: conversation.spaceId,
@@ -201,7 +211,7 @@ export class PhotonProjectApi {
 
   async markRead(spaceId: string, messageId: string): Promise<void> {
     await this.photon.projects.markSpaceRead({
-      path: { id: this.projectId, spaceId },
+      path: { projectId: this.projectId, spaceId },
       headers: { idempotencyKey: `openclaw-read:${messageId}` },
     });
   }
@@ -252,15 +262,15 @@ export class PhotonProjectApi {
 
   async createOrGetUser(handle: string): Promise<string> {
     const user = await this.photon.projects.createOrGetUser({
-      path: { id: this.projectId },
+      path: { projectId: this.projectId },
       body: { handle, platform: "imessage" },
     });
-    return String(user.id);
+    return recordId(user);
   }
 
   async createOrGetSpace(agentUserId: string, peerUserId: string): Promise<string> {
     const space = await this.photon.projects.createOrGetSpace({
-      path: { id: this.projectId },
+      path: { projectId: this.projectId },
       // A fresh key per call: replaying a key returns the Space stored for it,
       // which would hand a stale-conversation retry the same Space back. Photon
       // converges a DM by its participants, so a new key still finds it.
@@ -272,7 +282,7 @@ export class PhotonProjectApi {
     if (!space) {
       throw new Error("Photon is still creating this conversation; try again shortly.");
     }
-    return String(space.id);
+    return recordId(space);
   }
 
   /**

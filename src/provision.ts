@@ -11,7 +11,7 @@
 // lazily so cold plugin loads don't pay for it.
 import { randomBytes, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import type { Photon } from "@photon-ai/api";
+import type { Photon } from "./photon-version.js";
 import { normalizePhotonHandle } from "./normalize.js";
 import { photonApiOrigin } from "./origin.js";
 
@@ -56,7 +56,7 @@ export type PhotonImessageMode =
   | { mode: "unknown" };
 
 async function client(token: string | undefined, deps?: PhotonProvisionDeps): Promise<Photon> {
-  const { Photon } = await import("@photon-ai/api");
+  const { Photon } = await import("./photon-version.js");
   return new Photon({
     baseUrl: photonApiOrigin(),
     ...(deps?.fetchImpl ? { fetch: deps.fetchImpl } : {}),
@@ -173,7 +173,7 @@ export async function listPhotonProjects(
       ...(pageToken ? { query: { pageToken } } : {}),
     });
     for (const project of page.projects) {
-      if (!project.deletedAt) {
+      if (!("deletedAt" in project && project.deletedAt)) {
         projects.push({
           projectId: project.projectId,
           name: project.name,

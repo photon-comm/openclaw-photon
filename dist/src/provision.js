@@ -24,7 +24,7 @@ const DEFAULT_EXPIRES_IN_S = 900;
 const PROJECT_BILLING_POLL_MS = 2_000;
 const PROJECT_BILLING_TIMEOUT_MS = 120_000;
 async function client(token, deps) {
-    const { Photon } = await import("@photon-ai/api");
+    const { Photon } = await import("./photon-version.js");
     return new Photon({
         baseUrl: photonApiOrigin(),
         ...(deps?.fetchImpl ? { fetch: deps.fetchImpl } : {}),
@@ -121,7 +121,7 @@ export async function listPhotonProjects(token, organizationId, deps) {
             ...(pageToken ? { query: { pageToken } } : {}),
         });
         for (const project of page.projects) {
-            if (!project.deletedAt) {
+            if (!("deletedAt" in project && project.deletedAt)) {
                 projects.push({
                     projectId: project.projectId,
                     name: project.name,

@@ -193,6 +193,46 @@ describe("PhotonProjectApi typing and read receipts", () => {
     ]);
   });
 
+  it("reads the id of a message on a platform this API date doesn't know", async () => {
+    const { photon } = apiAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            id: "pho_msg_3",
+            projectId: "pho_prj_1",
+            platform: "carrier-pigeon",
+            status: "dispatched",
+            space: {
+              id: "pho_spc_1",
+              projectId: "pho_prj_1",
+              kind: "direct",
+              platform: "carrier-pigeon",
+              participantIds: ["pho_usr_line", "pho_usr_peer"],
+              details: {},
+              metadata: {},
+            },
+            sentBy: {
+              id: "pho_usr_line",
+              projectId: "pho_prj_1",
+              handle: "+15550000001",
+              kind: "agent",
+              platform: "carrier-pigeon",
+              details: {},
+              metadata: {},
+            },
+            content: { type: "text", format: "plain", text: "hi" },
+            createdAt: "2026-12-10T03:00:00.000Z",
+            updatedAt: "2026-12-10T03:00:00.000Z",
+            deletedAt: null,
+            metadata: {},
+            timestamps: { dispatchedAt: "2026-12-10T03:00:00.000Z" },
+          }),
+          { status: 202 },
+        ),
+    );
+    await expect(photon.sendText(conversation, "hi")).resolves.toEqual({ id: "pho_msg_3" });
+  });
+
   it("marks the message's Space read", async () => {
     const { photon, fetchImpl } = apiAnswering(() => new Response(null, { status: 204 }));
     await photon.markRead("pho_spc_1", "pho_msg_1");
