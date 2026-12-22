@@ -1,7 +1,8 @@
 // Photon tests cover the event subscription handshake.
 import type { io } from "socket.io-client";
 import { describe, expect, it, vi } from "vitest";
-import { PHOTON_EVENTS_API_VERSION, subscribePhotonEvents } from "./events.js";
+import { API_VERSION } from "./photon-version.js";
+import { subscribePhotonEvents } from "./events.js";
 
 type Handler = (...args: unknown[]) => void;
 
@@ -55,9 +56,9 @@ describe("subscribePhotonEvents", () => {
 
     expect(emitted).toHaveLength(1);
     expect(emitted[0]?.event).toBe("subscribe");
-    expect(emitted[0]?.payload).toEqual({ startSeq: 42, apiVersion: PHOTON_EVENTS_API_VERSION });
+    expect(emitted[0]?.payload).toEqual({ startSeq: 42, apiVersion: API_VERSION });
 
-    emitted[0]?.ack(null, { ok: true, startSeq: 42, apiVersion: PHOTON_EVENTS_API_VERSION });
+    emitted[0]?.ack(null, { ok: true, startSeq: 42, apiVersion: API_VERSION });
     expect(onSubscribed).toHaveBeenCalledWith(42);
     expect(subscription.isSubscribed()).toBe(true);
     subscription.stop();

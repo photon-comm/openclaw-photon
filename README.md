@@ -4,6 +4,10 @@ Text your [OpenClaw](https://github.com/openclaw/openclaw) agent from iMessage. 
 
 Since v0.2 the plugin runs on Photon Beta (2.0): the Photon API at `api.photon.codes`, a project ID (`pho_prj_...`) and a project API key (`pho_sk_...`). For Photon Stable (Spectrum project ID and secret), use [v0.1.1](https://github.com/photon-comm/openclaw-photon/tree/v0.1.1).
 
+## Photon API date
+
+The plugin targets `2026-07-01`. To upgrade, change the dated SDK import in `src/photon-version.ts`, check the event shapes your agent uses and run `npm run check`. The client, direct attachment uploads, stream subscriptions and incoming event checks all use that entry point.
+
 ## Requirements
 
 - OpenClaw 2026.11.3 or later

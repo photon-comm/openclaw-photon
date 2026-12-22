@@ -4,7 +4,10 @@
 // so events sent while the gateway was down arrive when it reconnects.
 import { io, type Socket } from "socket.io-client";
 
+import { API_VERSION } from "./photon-version.js";
+
 export type PhotonEvent = {
+  apiVersion?: string;
   id?: string;
   type?: string;
   data?: { object?: unknown; projectId?: string };
@@ -33,12 +36,6 @@ export type PhotonEventSubscriptionOptions = {
 };
 
 const SUBSCRIBE_TIMEOUT_MS = 10_000;
-/**
- * The event payload contract `parsePhotonInbound` reads. Pinned so a change to
- * the server's default can't reshape events under a running gateway; Photon
- * asks for it again on every subscribe.
- */
-export const PHOTON_EVENTS_API_VERSION = "2026-07-01";
 
 export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): PhotonEventSubscription {
   const connect = opts.connect ?? io;
@@ -82,7 +79,7 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
       .timeout(SUBSCRIBE_TIMEOUT_MS)
       .emit(
         "subscribe",
-        { startSeq, apiVersion: PHOTON_EVENTS_API_VERSION },
+        { startSeq, apiVersion: API_VERSION },
         (
           err: unknown,
           result: { ok?: boolean; error?: unknown; connectionId?: string; apiVersion?: string; startSeq?: unknown },
@@ -96,6 +93,10 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
           }
           if (!result?.ok) {
             restart(`subscribe refused: ${JSON.stringify(result?.error ?? result).slice(0, 300)}`, 30_000);
+            return;
+          }
+          if (result.apiVersion !== API_VERSION) {
+            restart("subscription API date mismatch", 30_000);
             return;
           }
           subscribed = true;
@@ -113,7 +114,11 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
     if (stopped) {
       return;
     }
-    opts.onEvent(event ?? {}, meta ?? {});
+    if (event?.apiVersion !== API_VERSION) {
+      restart("delivery API date mismatch", 30_000);
+      return;
+    }
+    opts.onEvent(event, meta ?? {});
   });
 
   socket.on("delivery_error", (error: unknown) => {
