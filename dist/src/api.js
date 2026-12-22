@@ -39,6 +39,13 @@ export function photonErrorCode(err) {
     const code = err.body?.code;
     return typeof code === "string" ? code : undefined;
 }
+/**
+ * A record's id. The client hands back a record it can't type for this API date
+ * (an unknown platform) as `{ platform: "UNKNOWN", raw }`, with the id in `raw`.
+ */
+function recordId(record) {
+    return "id" in record ? record.id : record.raw.id;
+}
 export class PhotonProjectApi {
     projectId;
     apiKey;
@@ -70,10 +77,7 @@ export class PhotonProjectApi {
                 content: { type: "text", format: "plain", text },
             },
         });
-        if (!("id" in message)) {
-            throw new Error("Photon returned a message for an unsupported platform.");
-        }
-        return { id: String(message.id) };
+        return { id: recordId(message) };
     }
     async sendFile(conversation, file) {
         const attachmentId = await this.upload(file);
@@ -86,10 +90,7 @@ export class PhotonProjectApi {
                 content: { type: "attachment", attachmentId },
             },
         });
-        if (!("id" in message)) {
-            throw new Error("Photon returned a message for an unsupported platform.");
-        }
-        return { id: String(message.id) };
+        return { id: recordId(message) };
     }
     /**
      * Upload bytes as a project attachment. The endpoint takes
@@ -214,10 +215,7 @@ export class PhotonProjectApi {
             path: { projectId: this.projectId },
             body: { handle, platform: "imessage" },
         });
-        if (!("id" in user)) {
-            throw new Error("Photon returned a user for an unsupported platform.");
-        }
-        return String(user.id);
+        return recordId(user);
     }
     async createOrGetSpace(agentUserId, peerUserId) {
         const space = await this.photon.projects.createOrGetSpace({
@@ -233,10 +231,7 @@ export class PhotonProjectApi {
         if (!space) {
             throw new Error("Photon is still creating this conversation; try again shortly.");
         }
-        if (!("id" in space)) {
-            throw new Error("Photon returned a space for an unsupported platform.");
-        }
-        return String(space.id);
+        return recordId(space);
     }
     /**
      * Find the DM with `handle`: its shared-line assignment names the line, or

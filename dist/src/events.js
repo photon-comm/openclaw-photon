@@ -71,7 +71,11 @@ export function subscribePhotonEvents(opts) {
             return;
         }
         if (event?.apiVersion !== API_VERSION) {
-            restart("delivery API date mismatch", 30_000);
+            // Reconnecting would replay this event from the saved cursor and stall
+            // every later one, so skip it: an empty event parses to nothing, and the
+            // caller moves its cursor past it.
+            opts.log(`photon events: skipped seq ${meta?.seq ?? "?"} with API date ${JSON.stringify(event?.apiVersion ?? null)}, expected ${API_VERSION}`);
+            opts.onEvent({}, meta ?? {});
             return;
         }
         opts.onEvent(event, meta ?? {});

@@ -67,6 +67,14 @@ export type PhotonDownloadedAttachment = {
 
 type FetchLike = typeof globalThis.fetch;
 
+/**
+ * A record's id. The client hands back a record it can't type for this API date
+ * (an unknown platform) as `{ platform: "UNKNOWN", raw }`, with the id in `raw`.
+ */
+function recordId(record: { id: string } | { raw: { id: string } }): string {
+  return "id" in record ? record.id : record.raw.id;
+}
+
 export class PhotonProjectApi {
   readonly photon: Photon;
   private readonly origin: string;
@@ -101,10 +109,7 @@ export class PhotonProjectApi {
         content: { type: "text", format: "plain", text },
       },
     });
-    if (!("id" in message)) {
-      throw new Error("Photon returned a message for an unsupported platform.");
-    }
-    return { id: String(message.id) };
+    return { id: recordId(message) };
   }
 
   async sendFile(
@@ -121,10 +126,7 @@ export class PhotonProjectApi {
         content: { type: "attachment", attachmentId },
       },
     });
-    if (!("id" in message)) {
-      throw new Error("Photon returned a message for an unsupported platform.");
-    }
-    return { id: String(message.id) };
+    return { id: recordId(message) };
   }
 
   /**
@@ -263,10 +265,7 @@ export class PhotonProjectApi {
       path: { projectId: this.projectId },
       body: { handle, platform: "imessage" },
     });
-    if (!("id" in user)) {
-      throw new Error("Photon returned a user for an unsupported platform.");
-    }
-    return String(user.id);
+    return recordId(user);
   }
 
   async createOrGetSpace(agentUserId: string, peerUserId: string): Promise<string> {
@@ -283,10 +282,7 @@ export class PhotonProjectApi {
     if (!space) {
       throw new Error("Photon is still creating this conversation; try again shortly.");
     }
-    if (!("id" in space)) {
-      throw new Error("Photon returned a space for an unsupported platform.");
-    }
-    return String(space.id);
+    return recordId(space);
   }
 
   /**
