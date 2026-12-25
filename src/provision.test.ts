@@ -201,7 +201,7 @@ describe("createPhotonGatewayKey", () => {
         expiresAt: null,
         managedBy: null,
         name: "OpenClaw gateway (host)",
-        permissions: ["project:read", "project:write", "platforms:read"],
+        permissions: ["project:read", "project:write", "platforms:read", "models:use"],
         permissionsUpdatedAt: null,
         projectId: "pho_prj_1",
         revokedAt: null,
