@@ -24,7 +24,7 @@ The plugin is `@photon-ai/openclaw` on npm:
 openclaw plugins install @photon-ai/openclaw
 ```
 
-OpenClaw asks two questions: whether to install a plugin that doesn't come from ClawHub, and whether to grant its capabilities (the Photon channel; no access to other conversations). Answer `y` to both. In a script, pass `--force --accept-capabilities` instead. To pin a version, add it: `@photon-ai/openclaw@0.2.6`.
+OpenClaw asks two questions: whether to install a plugin that doesn't come from ClawHub, and whether to grant its capabilities (the Photon channel; no access to other conversations). Answer `y` to both. In a script, pass `--force --accept-capabilities` instead. To pin a version, add it: `@photon-ai/openclaw@0.3.0`.
 
 The same package is on ClawHub:
 
@@ -40,7 +40,7 @@ Or install from GitHub:
 openclaw plugins install git:github.com/photon-comm/openclaw-photon
 ```
 
-This asks the same two questions as npm. To pin a release, add its tag: `git:github.com/photon-comm/openclaw-photon@v0.2.6`.
+This asks the same two questions as npm. To pin a release, add its tag: `git:github.com/photon-comm/openclaw-photon@v0.3.0`.
 
 ## Setup
 
@@ -309,8 +309,8 @@ OpenClaw installs plugins from git without running build scripts, so the compile
 The package is `@photon-ai/openclaw` on npm and on ClawHub.
 
 1. Raise `version` in `package.json`, add it to `CHANGELOG.md`, run `npm install --package-lock-only` and `npm run build`, and merge. When releasing a template update as well, wait for the **Docker** workflow on `main` to publish the new multi-arch image, then set `hosts.railway.build.image` in `photon.jsonc` to the pinned reference from its Job Summary and raise `version` there to match `package.json`.
-2. Publish a GitHub release tagged `v` plus that version (for example `v0.2.6`). The **Release to npm** workflow publishes it to npm.
-3. Run **Release to ClawHub** on the same tag: `gh workflow run clawhub.yml --ref v0.2.6 -f tag=v0.2.6`. ClawHub refuses a trusted publish from a run started on another ref, such as `main`.
+2. Publish a GitHub release tagged `v` plus that version (for example `v0.3.0`). The **Release to npm** workflow publishes it to npm.
+3. Run **Release to ClawHub** on the same tag: `gh workflow run clawhub.yml --ref v0.3.0 -f tag=v0.3.0`. ClawHub refuses a trusted publish from a run started on another ref, such as `main`.
 
 Both workflows publish through trusted publishing, which npm and ClawHub only set up for a package that already exists. Until then, publish from a clean checkout of the tag by hand:
 

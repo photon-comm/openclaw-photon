@@ -21,8 +21,9 @@ for attempt in $(seq 1 "$attempts"); do
   # npm exits non-zero (E404) until the version is visible.
   if published=$(npm view "$name@$version" gitHead _npmUser --json --registry https://registry.npmjs.org 2>/dev/null) &&
     [ -n "$published" ]; then
-    head=$(node -p 'JSON.parse(process.argv[1]).gitHead ?? ""' "$published")
-    user=$(node -p 'JSON.parse(process.argv[1])._npmUser ?? ""' "$published")
+    # npm 12 prints a list with one entry here, older versions the entry itself.
+    head=$(node -p '[JSON.parse(process.argv[1])].flat()[0].gitHead ?? ""' "$published")
+    user=$(node -p '[JSON.parse(process.argv[1])].flat()[0]._npmUser ?? ""' "$published")
     if [ "$head" = "$commit" ] && [ "$user" = "$oidc_user" ]; then
       echo "$name@$version is on npm, published from $commit through trusted publishing."
       exit 0
