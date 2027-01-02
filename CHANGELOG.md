@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Modernize free-plan iMessage direct messaging: quoted replies, reactions, effects, edits/unsends, polls/votes/options, files, voice notes, stickers, uploads, backgrounds and scoped history.
 - Keep native content on the host's durable payload path, forwarding cancellation, custody and stable send/upload idempotency. Independent mark-read operations use distinct keys.
@@ -9,6 +9,8 @@
 - Test OpenClaw 2026.12.24 and refresh the Docker base while retaining the 2026.11.3 minimum and CI coverage.
 - Retry a quote of the message being answered (automatic or from a reply tag) without its parent only after Photon's definite parent-not-targetable rejection; never replay ambiguous failures or strip a quote of another message.
 - Hand events stored in the same millisecond to the agent in the order they arrived, on OpenClaw 2026.11.3 too.
+- Edits, unsends and removed Tapbacks now reach the agent and can start a turn. 0.2.x ignored them.
+- `reactions: true` puts a 👀 Tapback on a message while the agent works and 👍 or 👎 when it finishes. 0.2.x ignored the setting, so a config that still has it from 0.1 starts sending Tapbacks again; remove it or set it to `false` to stop them. Off by default.
 
 ## 0.2.7
 

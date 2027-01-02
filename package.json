@@ -1,6 +1,6 @@
 {
   "name": "@photon-ai/openclaw",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "description": "Photon iMessage channel plugin for OpenClaw: reach your agent over iMessage through Photon, no Mac required.",
   "license": "MIT",
   "type": "module",
