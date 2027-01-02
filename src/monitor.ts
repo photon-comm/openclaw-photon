@@ -263,7 +263,6 @@ export async function monitorPhotonProvider(
             await ingress.admit({
               projectId: account.projectId,
               event,
-              sequence: seq,
             });
           } else {
             client.state.markSeen(inbound.eventId ?? inbound.messageId);
@@ -273,7 +272,6 @@ export async function monitorPhotonProvider(
           await ingress.admit({
             projectId: account.projectId,
             event,
-            sequence: seq,
           });
         }
         // A stream cursor acknowledges durable capture, not agent completion.

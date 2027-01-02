@@ -32,7 +32,7 @@ Validate native data again when sending a persisted payload. Forward host send-c
 
 Ordinary media paths retain OpenClaw's approved media roots/readers, shared merged limits and per-part result callbacks. Platform limits cap user limits; they must not silently increase a configured smaller limit.
 
-Automatic quotes may retry once without a parent only when Photon returns the exact, definite `parent_message_not_targetable` validation rejection. Do not strip an explicit requested quote, retry unrelated validation errors, or replay an ambiguous send.
+A quote of the message being answered (automatic, or from a reply tag such as `[[reply_to_current]]`) may retry once without a parent only when Photon returns the exact, definite `parent_message_not_targetable` validation rejection: the answer matters more than its quote. Do not strip a quote of another message, retry unrelated validation errors, or replay an ambiguous send.
 
 ## Direct-conversation and administration boundaries
 
@@ -51,7 +51,7 @@ Record tests against the actual reviewed head. Keep real-transport testing disti
 ## Admission and replay regression invariants
 
 - Reject non-direct update/deletion envelopes before resolving their actor. A real HTTP 404 for an actor means the event cannot become admissible and must not pin the stream cursor; 5xx and transport failures remain retryable.
-- Persist the stream sequence independently of dedupe identity. For equal receive timestamps, queue reads use that sequence before the provider ID, including after restart. Legacy envelopes without a sequence remain readable. Never replace receive timestamps with sequence counters: retention and retry age need real time.
+- Store every event with a receive time of its own: real time, moved on by a millisecond when the previous event took it. Queues order by receive time and then by provider ID, and OpenClaw 2026.11.3 claims that way in SQL, so sorting what a listing returns is not enough. Never replace receive times with sequence counters: retention and retry age need real time.
 - If pairing approval changes between admission checks, the non-queued handler may request durable capture but cannot start an agent turn, stage media, or remember the route. A connection-epoch change during that check must not admit stale work.
 - The minimum SDK must wake backoff-delayed retries without waiting for another message. Storage fixtures must record retry timestamps so tests exercise real backoff rather than immediate retries.
 - Register the active client only after the ingress queue is available. Failed startup must not leave an active route behind.

@@ -7,7 +7,8 @@
 - Capture admitted events in OpenClaw's durable ingress queue; preserve per-Space admission order and human-attributed message/poll revisions.
 - Add peer discovery, heartbeat typing, lifecycle status and inherited media limits. Reject group events before body persistence or downloads; paid-only feature development is deferred.
 - Test OpenClaw 2026.12.24 and refresh the Docker base while retaining the 2026.11.3 minimum and CI coverage.
-- Retry an automatic quote without its parent only after Photon's definite parent-not-targetable rejection; never replay ambiguous failures or strip explicit quotes.
+- Retry a quote of the message being answered (automatic or from a reply tag) without its parent only after Photon's definite parent-not-targetable rejection; never replay ambiguous failures or strip a quote of another message.
+- Hand events stored in the same millisecond to the agent in the order they arrived, on OpenClaw 2026.11.3 too.
 
 ## 0.2.7
 

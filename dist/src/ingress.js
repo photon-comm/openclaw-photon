@@ -19,49 +19,20 @@ export function photonIngressFacts(raw) {
         laneKey: `${raw.projectId}:${object.space.id}`,
     };
 }
-function receiveSequence(record) {
-    try {
-        const sequence = JSON.parse(record.payload.rawEvent)
-            .sequence;
-        return typeof sequence === "number" &&
-            Number.isSafeInteger(sequence) &&
-            sequence >= 0
-            ? sequence
-            : 0;
-    }
-    catch {
-        // Leave malformed envelopes for the SDK's normal dead-letter path.
-        return 0;
-    }
-}
-function compareReceived(left, right) {
-    return (left.receivedAt - right.receivedAt ||
-        receiveSequence(left) - receiveSequence(right) ||
-        Buffer.compare(Buffer.from(left.id), Buffer.from(right.id)));
-}
-/** The minimum SDK has no receiveOrder hook; preserve ties in both read paths. */
-function withPhotonReceiveOrder(queue) {
+/**
+ * The queue orders by received time, then by event ID, so a message and its
+ * edit stored in the same millisecond could swap. Give every stored event a
+ * received time of its own: both SDK versions then claim in admission order,
+ * also after a restart.
+ */
+function withDistinctReceivedAt(queue) {
+    let last = 0;
     return new Proxy(queue, {
         get(target, property) {
-            if (property === "listPending") {
-                return async (options) => {
-                    const records = await target.listPending({
-                        ...options,
-                        limit: "all",
-                    });
-                    if (options?.orderBy !== "id")
-                        records.sort(compareReceived);
-                    return typeof options?.limit === "number"
-                        ? records.slice(0, options.limit)
-                        : records;
-                };
-            }
-            if (property === "listUnsettled" && target.listUnsettled) {
-                return async (options) => {
-                    const snapshot = await target.listUnsettled(options);
-                    if (options?.orderBy !== "id")
-                        snapshot.pending.sort(compareReceived);
-                    return snapshot;
+            if (property === "enqueue") {
+                return (...[id, payload, options]) => {
+                    last = Math.max(options?.receivedAt ?? Date.now(), last + 1);
+                    return target.enqueue(id, payload, { ...options, receivedAt: last });
                 };
             }
             const value = Reflect.get(target, property, target);
@@ -71,7 +42,7 @@ function withPhotonReceiveOrder(queue) {
 }
 export function createPhotonIngress(options) {
     return createChannelIngressMonitor({
-        queue: () => withPhotonReceiveOrder(typeof options.queue === "function" ? options.queue() : options.queue),
+        queue: () => withDistinctReceivedAt(typeof options.queue === "function" ? options.queue() : options.queue),
         inspect: (raw) => raw.projectId === options.projectId ? photonIngressFacts(raw) : null,
         payload: {
             version: 1,

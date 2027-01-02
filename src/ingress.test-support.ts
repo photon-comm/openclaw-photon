@@ -18,6 +18,13 @@ export function createMemoryIngressQueue<T>(): ChannelIngressQueue<T> {
   >();
   const idOf = (ref: string | { id: string }) =>
     typeof ref === "string" ? ref : ref.id;
+  // The durable SQLite queue lists and claims by received time, then event ID.
+  const ordered = () =>
+    [...pending.values()].sort(
+      (a, b) =>
+        a.receivedAt - b.receivedAt ||
+        Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)),
+    );
   const queue: Queue = {
     async enqueue(id, payload, options = {}) {
       if (completed.has(id))
@@ -48,7 +55,7 @@ export function createMemoryIngressQueue<T>(): ChannelIngressQueue<T> {
       return { kind: "accepted", duplicate: false, record };
     },
     async listPending() {
-      return [...pending.values()];
+      return ordered();
     },
     async listClaims() {
       return [...claims.values()];
@@ -71,7 +78,7 @@ export function createMemoryIngressQueue<T>(): ChannelIngressQueue<T> {
     },
     async claimNext(options = {}) {
       const blocked = new Set(options.blockedLaneKeys ?? []);
-      for (const record of pending.values()) {
+      for (const record of ordered()) {
         if (
           options.candidateIds &&
           !new Set(options.candidateIds).has(record.id)

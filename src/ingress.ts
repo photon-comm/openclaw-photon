@@ -5,12 +5,7 @@ import {
 } from "openclaw/plugin-sdk/channel-outbound";
 import type { PhotonEvent } from "./events.js";
 
-export type PhotonQueuedEvent = {
-  projectId: string;
-  event: PhotonEvent;
-  /** Stream order is separate from the message/revision dedupe identity. */
-  sequence?: number;
-};
+export type PhotonQueuedEvent = { projectId: string; event: PhotonEvent };
 export type PhotonIngressPayload = { version: number; rawEvent: string };
 const InvalidPhotonIngress = createChannelIngressError("InvalidPhotonIngress");
 
@@ -38,56 +33,23 @@ export function photonIngressFacts(raw: PhotonQueuedEvent) {
 }
 
 type PhotonQueue = ChannelIngressQueue<PhotonIngressPayload>;
-type PhotonQueueRecord = Awaited<
-  ReturnType<PhotonQueue["listPending"]>
->[number];
 
-function receiveSequence(record: PhotonQueueRecord): number {
-  try {
-    const sequence = (JSON.parse(record.payload.rawEvent) as PhotonQueuedEvent)
-      .sequence;
-    return typeof sequence === "number" &&
-      Number.isSafeInteger(sequence) &&
-      sequence >= 0
-      ? sequence
-      : 0;
-  } catch {
-    // Leave malformed envelopes for the SDK's normal dead-letter path.
-    return 0;
-  }
-}
-
-function compareReceived(left: PhotonQueueRecord, right: PhotonQueueRecord) {
-  return (
-    left.receivedAt - right.receivedAt ||
-    receiveSequence(left) - receiveSequence(right) ||
-    Buffer.compare(Buffer.from(left.id), Buffer.from(right.id))
-  );
-}
-
-/** The minimum SDK has no receiveOrder hook; preserve ties in both read paths. */
-function withPhotonReceiveOrder(queue: PhotonQueue): PhotonQueue {
+/**
+ * The queue orders by received time, then by event ID, so a message and its
+ * edit stored in the same millisecond could swap. Give every stored event a
+ * received time of its own: both SDK versions then claim in admission order,
+ * also after a restart.
+ */
+function withDistinctReceivedAt(queue: PhotonQueue): PhotonQueue {
+  let last = 0;
   return new Proxy(queue, {
     get(target, property) {
-      if (property === "listPending") {
-        return async (options: Parameters<PhotonQueue["listPending"]>[0]) => {
-          const records = await target.listPending({
-            ...options,
-            limit: "all",
-          });
-          if (options?.orderBy !== "id") records.sort(compareReceived);
-          return typeof options?.limit === "number"
-            ? records.slice(0, options.limit)
-            : records;
-        };
-      }
-      if (property === "listUnsettled" && target.listUnsettled) {
-        return async (
-          options: Parameters<NonNullable<PhotonQueue["listUnsettled"]>>[0],
+      if (property === "enqueue") {
+        return (
+          ...[id, payload, options]: Parameters<PhotonQueue["enqueue"]>
         ) => {
-          const snapshot = await target.listUnsettled!(options);
-          if (options?.orderBy !== "id") snapshot.pending.sort(compareReceived);
-          return snapshot;
+          last = Math.max(options?.receivedAt ?? Date.now(), last + 1);
+          return target.enqueue(id, payload, { ...options, receivedAt: last });
         };
       }
       const value: unknown = Reflect.get(target, property, target);
@@ -116,7 +78,7 @@ export function createPhotonIngress(options: {
     PhotonIngressPayload
   >({
     queue: () =>
-      withPhotonReceiveOrder(
+      withDistinctReceivedAt(
         typeof options.queue === "function" ? options.queue() : options.queue,
       ),
     inspect: (raw) =>
