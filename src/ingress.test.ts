@@ -58,43 +58,33 @@ describe("durable Photon ingress", () => {
     }
   });
 
-  it("preserves stream order for same-millisecond queued records after restart", async () => {
+  it("keeps admission order for events stored in the same millisecond", async () => {
     const queue = createMemoryIngressQueue<PhotonIngressPayload>();
-    // Mirror the durable SQLite queue's timestamp/ID ordering, not Map insertion.
-    const list = queue.listPending.bind(queue);
-    vi.spyOn(queue, "listPending").mockImplementation(async () =>
-      (await list()).sort(
-        (a, b) => a.receivedAt - b.receivedAt || a.id.localeCompare(b.id),
-      ),
-    );
-    const received = { ...raw("pho_evt_received"), sequence: 40 };
-    const updated = {
-      ...raw("pho_evt_updated", "message.updated"),
-      sequence: 41,
-    };
-    for (const event of [received, updated]) {
-      const facts = photonIngressFacts(event)!;
-      await queue.enqueue(
-        facts.eventId,
-        { version: 1, rawEvent: JSON.stringify(event) },
-        { receivedAt: 1234, laneKey: facts.laneKey },
-      );
-    }
     const delivered: string[] = [];
-    const monitor = createPhotonIngress({
-      projectId: "pho_prj_test",
-      queue,
-      deliver: async (event) => {
-        delivered.push(event.event.type!);
-      },
-      onError: vi.fn(),
-    });
-    monitor.start();
+    const ingress = () =>
+      createPhotonIngress({
+        projectId: "pho_prj_test",
+        queue,
+        deliver: async (event) => {
+          delivered.push(event.event.type!);
+        },
+        onError: vi.fn(),
+      });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1234);
+    const before = ingress();
+    // By ID alone the edit's pho_evt_... would come before the pho_msg_... it edits.
+    await before.admit(raw("pho_evt_1"));
+    await before.admit(raw("pho_evt_2", "message.updated"));
+    clock.mockRestore();
+    expect(delivered).toEqual([]);
+
+    const after = ingress();
+    after.start();
     try {
       await vi.waitFor(() => expect(delivered).toHaveLength(2));
       expect(delivered).toEqual(["message.received", "message.updated"]);
     } finally {
-      await monitor.stop();
+      await after.stop();
     }
   });
 

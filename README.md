@@ -137,7 +137,7 @@ The agent's existing `message` tool supports Photon `reply`, `react`, `read`, `e
 Native payloads stay on OpenClaw's prepared/durable send path, including persisted retries. Accepted inbound messages use the shared durable ingress queue; stream cursors advance after durable capture, and failed dispatches are not silently marked handled. Poll votes and human-authored updates use event revisions and actor admission rather than the original message's author/ID.
 
 - **Effects:** `sendWithEffect` with `effect: "confetti"` (or another Photon effect). Text and attachments can quote a message with `replyTo`.
-- **SMS/RCS fallback:** if Photon rejects an automatically quoted parent as not targetable, the agent retries that send once without quoting. Explicit quoted sends keep the error; unrelated failures are not retried.
+- **SMS/RCS fallback:** if Photon rejects the quoted parent as not targetable, a reply that quotes the message being answered (automatically or with a reply tag) is sent once more without the quote. A reply that quotes another message keeps the error; unrelated failures are not retried.
 - **Voice:** send an M4A attachment with `asVoice: true`. Normal files remain ordinary attachments.
 - **Polls:** `pollQuestion` plus 2–12 `pollOption` values. Vote with the poll's message ID and `pollOptionId`, `pollOptionIds`, or a 1-based `pollOptionIndex`.
   Native polls on iPhone require iOS 26 or later; older versions may show only a notice instead of the choices.

@@ -464,7 +464,12 @@ export async function handlePhotonInbound(params: {
             target: replyTarget,
             accountId: account.accountId,
             sendMessage,
-            allowUnquotedFallback: !payload.replyToId,
+            // A reply tag such as [[reply_to_current]] quotes the message being
+            // answered. Losing that quote is better than losing the answer.
+            allowUnquotedFallback:
+              !payload.replyToId ||
+              payload.replyToCurrent === true ||
+              payload.replyToId === message.messageId,
             abortSignal: params.abortSignal,
             mediaLocalRoots,
             statusSink,

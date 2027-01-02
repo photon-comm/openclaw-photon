@@ -507,6 +507,25 @@ describe("automatic quoted reply fallback", () => {
     });
   });
 
+  it.each([
+    { text: "Reply", replyToId: "pho_msg_1", replyToCurrent: true },
+    { text: "Reply", replyToId: "pho_msg_1" },
+  ])(
+    "still delivers an answer whose reply tag quotes the current message ($replyToCurrent)",
+    async (payload) => {
+      fakeRuntime({ replyPayloads: [payload] });
+      const result = await run({
+        config: configWith("allowlist", [OWNER]),
+        message: message({ senderId: OWNER, attachments: [] }),
+        sendErrors: [rejectedParent()],
+      });
+      expect(result.sendMessage.mock.calls.map((call) => call[2])).toEqual([
+        expect.objectContaining({ replyToId: "pho_msg_1" }),
+        expect.objectContaining({ replyToId: undefined }),
+      ]);
+    },
+  );
+
   it("does not replay earlier media when a send needs an unquoted fallback", async () => {
     fakeRuntime({
       replyPayloads: [{ mediaUrls: ["/state/a.png", "/state/b.png"] }],
