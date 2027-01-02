@@ -1,3 +1,73 @@
+// Reads a Photon Beta event into what the channel needs from an inbound
+// iMessage. Pure, so it is easy to test against recorded payloads.
+import { ApiError } from "@photon-ai/api";
+/** Updates belong to their human actor, not necessarily the message author. */
+export async function normalizePhotonEvent(event, api) {
+    if (event.data?.projectId && event.data.projectId !== api.projectId)
+        return null;
+    if (event.type === "message.received")
+        return parsePhotonInbound(event);
+    if (event.type !== "message.updated" && event.type !== "message.deleted")
+        return null;
+    const message = event.data?.object;
+    const actorId = event.data?.actorId;
+    if (!message ||
+        message.platform !== "imessage" ||
+        message.space?.kind !== "direct" ||
+        !actorId ||
+        (message.projectId && message.projectId !== api.projectId))
+        return null;
+    if (message.space?.participantIds &&
+        !message.space.participantIds.includes(actorId))
+        return null;
+    const agent = message.sentBy?.kind === "agent" ? message.sentBy : message.receivedBy;
+    if (agent?.kind !== "agent" || agent.id === actorId)
+        return null;
+    const revision = event.id ??
+        (message.updatedAt && `${event.type}:${message.id}:${message.updatedAt}`);
+    if (!revision)
+        return null;
+    let actor;
+    try {
+        actor = await api.getUser(actorId);
+    }
+    catch (error) {
+        // Deleted actors cannot be recovered by replaying this event forever.
+        if (error instanceof ApiError && error.status === 404)
+            return null;
+        throw error;
+    }
+    if (!actor ||
+        actor.platform !== "imessage" ||
+        actor.kind !== "human" ||
+        actor.projectId !== api.projectId)
+        return null;
+    const normalized = parsePhotonInbound({
+        ...event,
+        type: "message.received",
+        data: {
+            ...event.data,
+            object: { ...message, sentBy: actor, receivedBy: agent },
+        },
+    });
+    if (!normalized)
+        return null;
+    return {
+        ...normalized,
+        eventId: revision,
+        contentType: event.type === "message.deleted"
+            ? "message-deleted"
+            : `${normalized.contentType}-updated`,
+        text: event.type === "message.deleted"
+            ? `[Message ${normalized.messageId} deleted]`
+            : `[Message ${normalized.messageId} updated]\n${normalized.text}`,
+        // Updating a poll or message must not redownload its old attachments.
+        attachments: [],
+        timestamp: Number.isFinite(Date.parse(event.timestamp ?? ""))
+            ? Date.parse(event.timestamp)
+            : normalized.timestamp,
+    };
+}
 function str(value) {
     return typeof value === "string" && value ? value : undefined;
 }
@@ -14,26 +84,80 @@ export function parsePhotonInbound(event) {
     const handle = str(message.sentBy?.handle);
     const spaceId = str(message.space?.id);
     const agentUserId = str(message.receivedBy?.id);
-    if (message.platform !== "imessage" || !messageId || !handle || !spaceId || !agentUserId) {
+    if (message.platform !== "imessage" ||
+        !messageId ||
+        !handle ||
+        !spaceId ||
+        !agentUserId) {
         return null;
     }
-    if (message.sentBy?.kind !== "human") {
+    if (message.sentBy?.kind !== "human" ||
+        !["direct", "group"].includes(String(message.space?.kind))) {
         return null;
     }
     const content = message.content ?? {};
-    const parts = content.type === "group" && Array.isArray(content.parts) ? content.parts : [content];
+    const parts = content.type === "group" && Array.isArray(content.parts)
+        ? content.parts
+        : [content];
     const texts = [];
     const attachments = [];
     const unsupported = [];
+    let mentioned = false;
     for (const part of parts) {
         const type = str(part.type) ?? "unknown";
         if (type === "text" && typeof part.text === "string") {
             texts.push(part.text);
+            // Only structured XML mentions count. A phone number written in plain
+            // text must not silently activate an otherwise quiet group.
+            if (part.format === "xml") {
+                const mentions = part.text.matchAll(/<mention\s+(?:user|handle)=["']([^"']+)["'][^>]*>/g);
+                for (const match of mentions) {
+                    if (match[1] === agentUserId ||
+                        match[1] === str(message.receivedBy?.handle))
+                        mentioned = true;
+                }
+            }
         }
-        else if ((type === "attachment" || type === "voice") && str(part.attachmentId)) {
-            attachments.push({ attachmentId: str(part.attachmentId), kind: type });
+        else if ((type === "attachment" || type === "voice" || type === "sticker") &&
+            str(part.attachmentId)) {
+            attachments.push({
+                attachmentId: str(part.attachmentId),
+                kind: type === "voice" ? "voice" : "attachment",
+            });
+            if (type === "sticker")
+                texts.push("[Sticker]");
         }
-        else if (type === "message.read" || type === "space.typing.update") {
+        else if (type === "reaction") {
+            texts.push(`[Tapback ${str(part.reaction) ?? str(part.kind) ?? "reaction"}${str(message.parentMessageId) ? ` on ${str(message.parentMessageId)}` : ""}]`);
+        }
+        else if (type === "poll" && Array.isArray(part.options)) {
+            texts.push(`[Poll${str(part.question) ? `: ${str(part.question)}` : ""}]\n${part.options.map((option) => `${option.id ?? "?"}: ${option.text ?? ""}`).join("\n")}`);
+            if (Array.isArray(part.votes))
+                texts.push(`[Poll votes: ${JSON.stringify(part.votes)}]`);
+        }
+        else if (type === "app") {
+            const layout = part.layout &&
+                typeof part.layout === "object" &&
+                !Array.isArray(part.layout)
+                ? part.layout
+                : {};
+            texts.push([
+                "[iMessage app card]",
+                str(layout.title),
+                str(layout.subtitle),
+                str(layout.trailingTitle),
+                str(part.fallbackText),
+                str(part.url),
+            ]
+                .filter(Boolean)
+                .join(" "));
+        }
+        else if (type === "location.request") {
+            texts.push("[Location sharing requested; this does not grant location access]");
+        }
+        else if (type === "typing" ||
+            type === "message.read" ||
+            type === "space.typing.update") {
             // Read receipts and typing are state, not messages.
         }
         else {
@@ -43,11 +167,19 @@ export function parsePhotonInbound(event) {
     const created = typeof message.createdAt === "string" ? Date.parse(message.createdAt) : NaN;
     return {
         messageId,
+        contentType: str(content.type) ?? "unknown",
         handle,
         spaceId,
         agentUserId,
         agentHandle: str(message.receivedBy?.handle),
         direct: message.space?.kind === "direct",
+        ...(str(message.space?.name)
+            ? { groupName: str(message.space?.name) }
+            : {}),
+        ...(mentioned ? { mentioned: true } : {}),
+        ...(str(message.parentMessageId)
+            ? { parentMessageId: str(message.parentMessageId) }
+            : {}),
         text: texts.join("\n"),
         attachments,
         unsupported,

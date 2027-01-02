@@ -39,6 +39,25 @@ export function photonErrorCode(err) {
     const code = err.body?.code;
     return typeof code === "string" ? code : undefined;
 }
+/** A rejected SMS/RCS parent is safe to retry without automatic quoting. */
+export function isPhotonParentNotTargetableError(err) {
+    if (!(err instanceof ApiError) || err.status !== 422)
+        return false;
+    const body = err.body;
+    return (body?.code === "INVALID_CONTENT" &&
+        Array.isArray(body.issues) &&
+        body.issues.length > 0 &&
+        body.issues.every((issue) => issue !== null &&
+            typeof issue === "object" &&
+            issue.code ===
+                "parent_message_not_targetable" &&
+            issue.path === "/parentMessageId"));
+}
+/** Recheck after preparatory awaits, immediately before a provider mutation. */
+export function assertPhotonWrite(guard) {
+    guard?.signal?.throwIfAborted();
+    guard?.assertDirectAdapterHandoff?.();
+}
 /**
  * A record's id. The client hands back a record it can't type for this API date
  * (an unknown platform) as `{ platform: "UNKNOWN", raw }`, with the id in `raw`.
@@ -64,33 +83,136 @@ export class PhotonProjectApi {
         });
     }
     async getProject() {
-        const project = await this.photon.projects.get({ path: { projectId: this.projectId } });
+        const project = await this.photon.projects.get({
+            path: { projectId: this.projectId },
+        });
         return { projectId: project.projectId, name: project.name };
     }
-    async sendText(conversation, text) {
+    async getUser(userId) {
+        return await this.photon.projects.getUser({
+            path: { projectId: this.projectId, userId },
+        });
+    }
+    async peerInConversation(conversation, userId) {
+        const space = await this.photon.projects.getSpace({
+            path: { projectId: this.projectId, spaceId: conversation.spaceId },
+        });
+        if (!space ||
+            space.platform !== "imessage" ||
+            !space.participantIds.includes(conversation.agentUserId))
+            throw new Error("Photon line is not a participant in this conversation");
+        const peers = space.participantIds.filter((id) => id !== conversation.agentUserId);
+        const selected = userId ?? (peers.length === 1 ? peers[0] : undefined);
+        if (!selected || !peers.includes(selected))
+            throw new Error("Select a photonUserId from this conversation's participants");
+        const peer = await this.getUser(selected);
+        if (!peer || peer.platform !== "imessage" || peer.kind !== "human")
+            throw new Error("Photon operation requires a human participant");
+        return peer;
+    }
+    async sendContent(conversation, content, options = {}) {
+        if (options.parentMessageId) {
+            await this.messageInConversation(conversation, options.parentMessageId);
+        }
+        options.signal?.throwIfAborted();
+        await options.onPlatformSendDispatch?.();
+        options.signal?.throwIfAborted();
+        options.assertDirectAdapterHandoff?.();
         const message = await this.photon.projects.sendMessage({
             path: { projectId: this.projectId },
-            headers: { idempotencyKey: `openclaw-text:${randomUUID()}` },
+            headers: {
+                idempotencyKey: options.idempotencyKey ?? `openclaw-send:${randomUUID()}`,
+            },
             body: {
                 spaceId: conversation.spaceId,
                 senderId: conversation.agentUserId,
-                content: { type: "text", format: "plain", text },
+                content,
+                ...(options.parentMessageId
+                    ? { parentMessageId: options.parentMessageId }
+                    : {}),
+                ...(options.imessage ? { imessage: options.imessage } : {}),
             },
         });
         return { id: recordId(message) };
     }
-    async sendFile(conversation, file) {
-        const attachmentId = await this.upload(file);
-        const message = await this.photon.projects.sendMessage({
-            path: { projectId: this.projectId },
-            headers: { idempotencyKey: `openclaw-file:${attachmentId}` },
-            body: {
-                spaceId: conversation.spaceId,
-                senderId: conversation.agentUserId,
-                content: { type: "attachment", attachmentId },
-            },
+    async sendText(conversation, text, options) {
+        return await this.sendContent(conversation, { type: "text", format: "plain", text }, options);
+    }
+    async sendFile(conversation, file, options) {
+        const { audioAsVoice, ...sendOptions } = options ?? {};
+        if (audioAsVoice &&
+            (sendOptions.parentMessageId || sendOptions.imessage?.sendEffect)) {
+            throw new Error("Photon voice notes cannot quote a message or carry a send effect");
+        }
+        if (audioAsVoice &&
+            !["audio/mp4", "audio/x-m4a", "audio/m4a"].includes(file.contentType)) {
+            throw new Error("Photon voice notes require AAC audio in an M4A file");
+        }
+        // Photon replays the same attachment for this logical upload, even if the
+        // following send was accepted but its response was lost.
+        const attachmentId = await this.upload(file, {
+            ...sendOptions,
+            idempotencyKey: sendOptions.idempotencyKey
+                ? `${sendOptions.idempotencyKey}:upload`
+                : undefined,
         });
-        return { id: recordId(message) };
+        return await this.sendContent(conversation, { type: audioAsVoice ? "voice" : "attachment", attachmentId }, sendOptions);
+    }
+    /** A message id is never authority to act in a different conversation. */
+    async messageInConversation(conversation, messageId) {
+        const message = await this.photon.projects.getMessage({
+            path: { projectId: this.projectId, messageId },
+        });
+        if (!message ||
+            message.platform !== "imessage" ||
+            message.space.platform !== "imessage" ||
+            message.space.id !== conversation.spaceId) {
+            throw new Error("Photon message does not belong to the selected iMessage conversation");
+        }
+        return message;
+    }
+    async updateMessage(conversation, messageId, content, guard) {
+        await this.messageInConversation(conversation, messageId);
+        assertPhotonWrite(guard);
+        await this.photon.projects.updateMessage({
+            path: { projectId: this.projectId, messageId },
+            body: { content },
+            headers: { idempotencyKey: `openclaw-edit:${randomUUID()}` },
+        });
+    }
+    async deleteMessage(conversation, messageId, guard) {
+        await this.messageInConversation(conversation, messageId);
+        assertPhotonWrite(guard);
+        await this.photon.projects.deleteMessage({
+            path: { projectId: this.projectId, messageId },
+        });
+    }
+    async conversationBySpace(spaceId) {
+        const space = await this.photon.projects.getSpace({
+            path: { projectId: this.projectId, spaceId },
+        });
+        if (!space || space.platform !== "imessage" || space.kind !== "direct") {
+            throw new Error("Photon target must be a direct iMessage Space in this project");
+        }
+        const agents = [];
+        for (const userId of space.participantIds) {
+            const user = await this.photon.projects.getUser({
+                path: { projectId: this.projectId, userId },
+            });
+            if (user?.platform === "imessage" &&
+                user.kind === "agent" &&
+                user.projectId === this.projectId) {
+                agents.push(user);
+            }
+        }
+        if (agents.length !== 1) {
+            throw new Error("Photon Space must have exactly one project agent line; reply after receiving a message to select the line");
+        }
+        return {
+            spaceId,
+            agentUserId: agents[0].id,
+            agentHandle: agents[0].handle,
+        };
     }
     /**
      * Upload bytes as a project attachment. The endpoint takes
@@ -98,7 +220,7 @@ export class PhotonProjectApi {
      * the bytes. The generated client has no helper for it, so this is a plain
      * fetch. Returns the attachment id.
      */
-    async upload(file) {
+    async upload(file, options) {
         const boundary = `openclaw-${randomUUID()}`;
         const meta = JSON.stringify({
             contentType: file.contentType,
@@ -110,21 +232,24 @@ export class PhotonProjectApi {
             file.buffer,
             Buffer.from(`\r\n--${boundary}--\r\n`),
         ]);
+        assertPhotonWrite(options);
         const response = await this.fetchImpl(`${this.origin}/v1/projects/${encodeURIComponent(this.projectId)}/attachments`, {
             method: "POST",
+            signal: AbortSignal.timeout(60_000),
             headers: {
                 Authorization: `Bearer ${this.apiKey}`,
                 "Photon-Version": API_VERSION,
                 // Photon refuses any parameter other than the boundary.
                 "Content-Type": `multipart/related; boundary=${boundary}`,
-                "Idempotency-Key": `openclaw-upload:${randomUUID()}`,
+                "Idempotency-Key": options?.idempotencyKey ?? `openclaw-upload:${randomUUID()}`,
             },
             body,
         });
-        const text = await response.text();
         if (!response.ok) {
-            throw new Error(`Photon attachment upload failed: HTTP ${response.status}: ${text.slice(0, 300)}`);
+            await response.body?.cancel();
+            throw new Error(`Photon attachment upload failed: HTTP ${response.status}`);
         }
+        const text = await response.text();
         let id;
         try {
             id = JSON.parse(text).id;
@@ -137,13 +262,43 @@ export class PhotonProjectApi {
         }
         return id;
     }
-    async downloadAttachment(attachmentId) {
+    async downloadAttachment(attachmentId, maxBytes = 20 * 1024 * 1024) {
         const path = { projectId: this.projectId, attachmentId };
         const meta = await this.photon.projects.getAttachment({ path });
-        const blob = await this.photon.projects.downloadAttachment({ path });
+        if (meta.sizeBytes > maxBytes)
+            throw new Error("Photon attachment exceeds mediaMaxMb");
+        const response = await this.fetchImpl(`${this.origin}/v1/projects/${encodeURIComponent(this.projectId)}/attachments/${encodeURIComponent(attachmentId)}/content`, {
+            headers: {
+                Authorization: `Bearer ${this.apiKey}`,
+                "Photon-Version": API_VERSION,
+            },
+            signal: AbortSignal.timeout(60_000),
+            redirect: "error",
+        });
+        if (!response.ok || !response.body) {
+            await response.body?.cancel();
+            throw new Error(`Photon attachment download failed: HTTP ${response.status}`);
+        }
+        const reader = response.body.getReader();
+        const chunks = [];
+        let size = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done)
+                    break;
+                size += value.byteLength;
+                if (size > maxBytes)
+                    throw new Error("Photon attachment exceeds mediaMaxMb");
+                chunks.push(Buffer.from(value));
+            }
+        }
+        finally {
+            await reader.cancel();
+        }
         return {
-            buffer: Buffer.from(await blob.arrayBuffer()),
-            contentType: meta.contentType || blob.type || "application/octet-stream",
+            buffer: Buffer.concat(chunks),
+            contentType: meta.contentType || "application/octet-stream",
             fileName: meta.filename,
         };
     }
@@ -164,10 +319,11 @@ export class PhotonProjectApi {
             },
         });
     }
-    async markRead(spaceId, messageId) {
+    async markRead(spaceId, messageId, guard) {
+        assertPhotonWrite(guard);
         await this.photon.projects.markSpaceRead({
             path: { projectId: this.projectId, spaceId },
-            headers: { idempotencyKey: `openclaw-read:${messageId}` },
+            headers: { idempotencyKey: `openclaw-read:${messageId || randomUUID()}` },
         });
     }
     /** Shared-line assignments: which line each handle texts. */
@@ -181,7 +337,10 @@ export class PhotonProjectApi {
             });
             for (const assignment of page.assignments) {
                 if (!assignment.releasedAt && assignment.platform === "imessage") {
-                    out.push({ handle: assignment.handle, line: assignment.assignedPhoneNumber });
+                    out.push({
+                        handle: assignment.handle,
+                        line: assignment.assignedPhoneNumber,
+                    });
                 }
             }
             pageToken = page.nextPageToken;
@@ -198,7 +357,8 @@ export class PhotonProjectApi {
                 ...(pageToken ? { query: { pageToken } } : {}),
             });
             for (const resource of page.resources) {
-                const phone = resource.detail.phoneNumber;
+                const phone = resource.detail
+                    .phoneNumber;
                 if (resource.state === "active" &&
                     resource.abilities.includes("imessage") &&
                     typeof phone === "string" &&
@@ -210,7 +370,8 @@ export class PhotonProjectApi {
         } while (pageToken);
         return lines;
     }
-    async createOrGetUser(handle) {
+    async createOrGetUser(handle, guard) {
+        assertPhotonWrite(guard);
         const user = await this.photon.projects.createOrGetUser({
             path: { projectId: this.projectId },
             body: { handle, platform: "imessage" },

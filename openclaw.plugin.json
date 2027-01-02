@@ -257,6 +257,14 @@
           "defaultTo": {
             "type": "string"
           },
+          "replyToMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "first",
+              "all"
+            ]
+          },
           "reactions": {
             "type": "boolean"
           },
@@ -398,9 +406,13 @@
           "label": "Allowed senders",
           "help": "Phone numbers in E.164 format (for example +15551234567) or iMessage emails that can message the agent."
         },
+        "replyToMode": {
+          "label": "Quoted replies",
+          "help": "Quote the inbound message on the first or all reply bubbles. Default: off."
+        },
         "reactions": {
           "label": "Tapback status",
-          "help": "Tapback 👀 while the agent works and 👍 or 👎 when it finishes. Off by default."
+          "help": "Send a Tapback while the agent works. Off by default."
         }
       },
       "label": "Photon",

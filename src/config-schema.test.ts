@@ -17,7 +17,10 @@ describe("photon config schema", () => {
   });
 
   it("rejects unknown keys", () => {
-    const parsed = PhotonConfigSchema.safeParse({ projectId: "p", bogus: true });
+    const parsed = PhotonConfigSchema.safeParse({
+      projectId: "p",
+      bogus: true,
+    });
     expect(parsed.success).toBe(false);
   });
 
@@ -38,13 +41,10 @@ describe("photon config schema", () => {
     expect(accepted.success).toBe(true);
   });
 
-  it("rejects group config (Photon does not support group chats)", () => {
-    const parsed = PhotonConfigSchema.safeParse({
-      projectId: "p",
-      apiKey: "k",
-      groups: { "*": { requireMention: true } },
-    });
-    expect(parsed.success).toBe(false);
+  it("does not advertise deferred paid group configuration", () => {
+    expect(PhotonConfigSchema.safeParse({ groupPolicy: "open" }).success).toBe(
+      false,
+    );
   });
 
   it("accepts reactions and defaultTo", () => {
@@ -58,7 +58,10 @@ describe("photon config schema", () => {
   });
 
   it("still loads a v0.1 config with a project secret", () => {
-    const parsed = PhotonConfigSchema.safeParse({ projectId: "p", projectSecret: "old" });
+    const parsed = PhotonConfigSchema.safeParse({
+      projectId: "p",
+      projectSecret: "old",
+    });
     expect(parsed.success).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 // Photon type declarations define plugin contracts.
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId, } from "openclaw/plugin-sdk/account-id";
 import { listCombinedAccountIds, resolveListedDefaultAccountId, } from "openclaw/plugin-sdk/account-resolution";
-import { normalizeSecretInputString } from "openclaw/plugin-sdk/secret-input";
+import { normalizeSecretInputString, } from "openclaw/plugin-sdk/secret-input";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 function getPhotonConfig(cfg) {
     return cfg.channels?.photon;
@@ -10,10 +10,14 @@ function resolveConfiguredDefaultPhotonAccountId(cfg) {
     return normalizeOptionalAccountId(getPhotonConfig(cfg)?.defaultAccount);
 }
 function resolveEnvProjectId(accountId) {
-    return accountId === DEFAULT_ACCOUNT_ID ? (process.env.PHOTON_PROJECT_ID?.trim() ?? "") : "";
+    return accountId === DEFAULT_ACCOUNT_ID
+        ? (process.env.PHOTON_PROJECT_ID?.trim() ?? "")
+        : "";
 }
 function resolveEnvApiKey(accountId) {
-    return accountId === DEFAULT_ACCOUNT_ID ? (process.env.PHOTON_API_KEY?.trim() ?? "") : "";
+    return accountId === DEFAULT_ACCOUNT_ID
+        ? (process.env.PHOTON_API_KEY?.trim() ?? "")
+        : "";
 }
 /** List all configured Photon account ids. */
 export function listPhotonAccountIds(cfg) {
@@ -46,7 +50,8 @@ export function resolvePhotonAccount(opts) {
     const photonCfg = getPhotonConfig(opts.cfg);
     const enabled = photonCfg?.enabled !== false;
     const projectId = photonCfg?.projectId?.trim() || resolveEnvProjectId(accountId);
-    const apiKey = normalizeSecretInputString(photonCfg?.apiKey) || resolveEnvApiKey(accountId);
+    const apiKey = normalizeSecretInputString(photonCfg?.apiKey) ||
+        resolveEnvApiKey(accountId);
     return {
         accountId,
         name: normalizeOptionalString(photonCfg?.name),

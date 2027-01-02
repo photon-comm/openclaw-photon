@@ -44,6 +44,8 @@ export function isHandlePhotonTarget(raw) {
 /** Normalize an outbound target: a phone or email, with optional `photon:`/`user:` prefixes. */
 export function normalizePhotonMessagingTarget(raw) {
     const value = stripPhotonPrefix(raw);
+    if (/^space:/i.test(value) && photonSpaceId(value))
+        return `space:${photonSpaceId(value)}`;
     if (!value || !isValidPhotonHandle(value)) {
         return undefined;
     }
@@ -66,4 +68,9 @@ export function normalizePhotonAllowEntry(raw) {
 /** Normalize an inbound sender handle for allowlist comparison. */
 export function normalizePhotonSenderId(raw) {
     return normalizePhotonAllowEntry(raw);
+}
+/** Explicit Space targets never pass through phone normalization or DM lookup. */
+export function photonSpaceId(raw) {
+    const value = stripPhotonPrefix(raw).replace(/^space:/i, "");
+    return /^pho_spc_[A-Za-z0-9]+$/.test(value) ? value : undefined;
 }

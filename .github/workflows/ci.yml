@@ -11,6 +11,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        openclaw: ["2026.11.3", "2026.12.24"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,6 +21,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Select OpenClaw compatibility target
+        if: matrix.openclaw != '2026.12.24'
+        run: npm install --no-save --package-lock=false --ignore-scripts openclaw@${{ matrix.openclaw }}
       - run: npm run typecheck
       - run: npm test
       # OpenClaw installs plugins from git without running build scripts, so

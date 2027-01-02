@@ -15,7 +15,10 @@ import type {
   MarkdownConfig,
   OpenClawConfig,
 } from "openclaw/plugin-sdk/config-contracts";
-import { normalizeSecretInputString, type SecretInput } from "openclaw/plugin-sdk/secret-input";
+import {
+  normalizeSecretInputString,
+  type SecretInput,
+} from "openclaw/plugin-sdk/secret-input";
 import { normalizeOptionalString } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { PhotonInboundAttachment } from "./message.js";
 
@@ -33,12 +36,10 @@ export type PhotonAccountConfig = {
    */
   projectSecret?: SecretInput;
   dmPolicy?: DmPolicy;
+  replyToMode?: "off" | "first" | "all";
   allowFrom?: Array<string | number>;
   defaultTo?: string;
-  /**
-   * v0.1 status tapbacks. Photon Beta doesn't send tapbacks yet, so it is
-   * ignored; kept so a v0.1 config still loads.
-   */
+  /** Enable automatic status Tapbacks (off by default). */
   reactions?: boolean;
   markdown?: MarkdownConfig;
   historyLimit?: number;
@@ -77,6 +78,13 @@ export type PhotonInboundMedia = {
 
 export type PhotonInboundMessage = {
   messageId: string;
+  eventId?: string;
+  contentType: string;
+  spaceId?: string;
+  groupName?: string;
+  direct?: boolean;
+  mentioned?: boolean;
+  parentMessageId?: string;
   /** Sender handle: E.164 phone or iMessage email. Replies go back to it. */
   senderId: string;
   text: string;
@@ -99,20 +107,25 @@ export type PhotonStagedAttachments = {
 
 function getPhotonConfig(cfg: OpenClawConfig): PhotonAccountConfig | undefined {
   return (cfg.channels as Record<string, unknown> | undefined)?.photon as
-    | PhotonAccountConfig
-    | undefined;
+    PhotonAccountConfig | undefined;
 }
 
-function resolveConfiguredDefaultPhotonAccountId(cfg: OpenClawConfig): string | undefined {
+function resolveConfiguredDefaultPhotonAccountId(
+  cfg: OpenClawConfig,
+): string | undefined {
   return normalizeOptionalAccountId(getPhotonConfig(cfg)?.defaultAccount);
 }
 
 function resolveEnvProjectId(accountId: string): string {
-  return accountId === DEFAULT_ACCOUNT_ID ? (process.env.PHOTON_PROJECT_ID?.trim() ?? "") : "";
+  return accountId === DEFAULT_ACCOUNT_ID
+    ? (process.env.PHOTON_PROJECT_ID?.trim() ?? "")
+    : "";
 }
 
 function resolveEnvApiKey(accountId: string): string {
-  return accountId === DEFAULT_ACCOUNT_ID ? (process.env.PHOTON_API_KEY?.trim() ?? "") : "";
+  return accountId === DEFAULT_ACCOUNT_ID
+    ? (process.env.PHOTON_API_KEY?.trim() ?? "")
+    : "";
 }
 
 /** List all configured Photon account ids. */
@@ -147,12 +160,17 @@ export function resolvePhotonAccount(opts: {
   cfg: OpenClawConfig;
   accountId?: string | null;
 }): ResolvedPhotonAccount {
-  const accountId = normalizeAccountId(opts.accountId ?? resolveDefaultPhotonAccountId(opts.cfg));
+  const accountId = normalizeAccountId(
+    opts.accountId ?? resolveDefaultPhotonAccountId(opts.cfg),
+  );
   const photonCfg = getPhotonConfig(opts.cfg);
 
   const enabled = photonCfg?.enabled !== false;
-  const projectId = photonCfg?.projectId?.trim() || resolveEnvProjectId(accountId);
-  const apiKey = normalizeSecretInputString(photonCfg?.apiKey) || resolveEnvApiKey(accountId);
+  const projectId =
+    photonCfg?.projectId?.trim() || resolveEnvProjectId(accountId);
+  const apiKey =
+    normalizeSecretInputString(photonCfg?.apiKey) ||
+    resolveEnvApiKey(accountId);
 
   return {
     accountId,

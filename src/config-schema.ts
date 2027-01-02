@@ -3,7 +3,6 @@ import {
   DmPolicySchema,
   MarkdownConfigSchema,
   ReplyRuntimeConfigSchemaShape,
-  buildChannelConfigSchema,
   requireOpenAllowFrom,
 } from "openclaw/plugin-sdk/channel-config-schema";
 import { buildSecretInputSchema } from "openclaw/plugin-sdk/secret-input";
@@ -22,6 +21,7 @@ export const PhotonConfigSchema = z
     dmPolicy: DmPolicySchema.optional().default("pairing"),
     allowFrom: z.array(z.union([z.string(), z.number()])).optional(),
     defaultTo: z.string().optional(),
+    replyToMode: z.enum(["off", "first", "all"]).optional(),
     reactions: z.boolean().optional(),
     markdown: MarkdownConfigSchema,
     ...ReplyRuntimeConfigSchemaShape,
@@ -33,10 +33,34 @@ export const PhotonConfigSchema = z
       allowFrom: value.allowFrom,
       ctx,
       path: ["allowFrom"],
-      message: 'channels.photon.dmPolicy="open" requires channels.photon.allowFrom to include "*"',
+      message:
+        'channels.photon.dmPolicy="open" requires channels.photon.allowFrom to include "*"',
     });
   });
 
-export const PhotonChannelConfigSchema = buildChannelConfigSchema(PhotonConfigSchema, {
+// Project our own Zod schema: SDK releases can use different Zod patches,
+// whose toJSONSchema callback types are not assignable across copies.
+export const PhotonChannelConfigSchema = {
+  schema: z.toJSONSchema(PhotonConfigSchema, {
+    target: "draft-07",
+    unrepresentable: "any",
+  }),
   uiHints: photonChannelConfigUiHints,
-});
+  runtime: {
+    safeParse(value: unknown) {
+      const result = PhotonConfigSchema.safeParse(value);
+      return result.success
+        ? { success: true as const, data: result.data }
+        : {
+            success: false as const,
+            issues: result.error.issues.map((issue) => ({
+              path: issue.path.filter(
+                (part): part is string | number =>
+                  typeof part === "string" || typeof part === "number",
+              ),
+              message: issue.message,
+            })),
+          };
+    },
+  },
+};

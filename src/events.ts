@@ -10,7 +10,8 @@ export type PhotonEvent = {
   apiVersion?: string;
   id?: string;
   type?: string;
-  data?: { object?: unknown; projectId?: string };
+  timestamp?: string;
+  data?: { object?: unknown; projectId?: string; actorId?: string };
 };
 
 export type PhotonDeliveryMeta = { seq?: number; replyExpected?: boolean };
@@ -18,6 +19,7 @@ export type PhotonDeliveryMeta = { seq?: number; replyExpected?: boolean };
 export type PhotonEventSubscription = {
   stop: () => void;
   isSubscribed: () => boolean;
+  reconnect: () => void;
 };
 
 export type PhotonEventSubscriptionOptions = {
@@ -30,6 +32,7 @@ export type PhotonEventSubscriptionOptions = {
   onEvent: (event: PhotonEvent, meta: PhotonDeliveryMeta) => void;
   /** The cursor Photon accepted for this subscription. */
   onSubscribed?: (acceptedSeq: number) => void;
+  onConnectionState?: (state: "connected" | "recovering") => void;
   log: (message: string) => void;
   /** Socket factory, for tests. */
   connect?: typeof io;
@@ -37,7 +40,9 @@ export type PhotonEventSubscriptionOptions = {
 
 const SUBSCRIBE_TIMEOUT_MS = 10_000;
 
-export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): PhotonEventSubscription {
+export function subscribePhotonEvents(
+  opts: PhotonEventSubscriptionOptions,
+): PhotonEventSubscription {
   const connect = opts.connect ?? io;
   const socket: Socket = connect(opts.origin, {
     path: `/v1/projects/${encodeURIComponent(opts.projectId)}/events/ws`,
@@ -59,7 +64,9 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
     if (stopped) {
       return;
     }
-    opts.log(`photon events: ${why}; reconnecting in ${Math.round(delayMs / 1000)}s`);
+    opts.log(
+      `photon events: ${why}; reconnecting in ${Math.round(delayMs / 1000)}s`,
+    );
     generation += 1;
     subscribed = false;
     socket.disconnect();
@@ -75,39 +82,47 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
     generation += 1;
     const current = generation;
     const startSeq = opts.cursor();
-    socket
-      .timeout(SUBSCRIBE_TIMEOUT_MS)
-      .emit(
-        "subscribe",
-        { startSeq, apiVersion: API_VERSION },
-        (
-          err: unknown,
-          result: { ok?: boolean; error?: unknown; connectionId?: string; apiVersion?: string; startSeq?: unknown },
-        ) => {
-          if (current !== generation || stopped) {
-            return;
-          }
-          if (err) {
-            restart("subscribe timed out", 5_000);
-            return;
-          }
-          if (!result?.ok) {
-            restart(`subscribe refused: ${JSON.stringify(result?.error ?? result).slice(0, 300)}`, 30_000);
-            return;
-          }
-          if (result.apiVersion !== API_VERSION) {
-            restart("subscription API date mismatch", 30_000);
-            return;
-          }
-          subscribed = true;
-          if (typeof result.startSeq === "number") {
-            opts.onSubscribed?.(result.startSeq);
-          }
-          opts.log(
-            `photon events: subscribed from cursor ${startSeq} (connection ${result.connectionId ?? "?"}, api ${result.apiVersion ?? "?"})`,
-          );
+    socket.timeout(SUBSCRIBE_TIMEOUT_MS).emit(
+      "subscribe",
+      { startSeq, apiVersion: API_VERSION },
+      (
+        err: unknown,
+        result: {
+          ok?: boolean;
+          error?: unknown;
+          connectionId?: string;
+          apiVersion?: string;
+          startSeq?: unknown;
         },
-      );
+      ) => {
+        if (current !== generation || stopped) {
+          return;
+        }
+        if (err) {
+          restart("subscribe timed out", 5_000);
+          return;
+        }
+        if (!result?.ok) {
+          restart(
+            `subscribe refused: ${JSON.stringify(result?.error ?? result).slice(0, 300)}`,
+            30_000,
+          );
+          return;
+        }
+        if (result.apiVersion !== API_VERSION) {
+          restart("subscription API date mismatch", 30_000);
+          return;
+        }
+        subscribed = true;
+        opts.onConnectionState?.("connected");
+        if (typeof result.startSeq === "number") {
+          opts.onSubscribed?.(result.startSeq);
+        }
+        opts.log(
+          `photon events: subscribed from cursor ${startSeq} (connection ${result.connectionId ?? "?"}, api ${result.apiVersion ?? "?"})`,
+        );
+      },
+    );
   });
 
   socket.on("delivery", (event: PhotonEvent, meta: PhotonDeliveryMeta) => {
@@ -128,7 +143,9 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
   });
 
   socket.on("delivery_error", (error: unknown) => {
-    opts.log(`photon events: delivery_error ${JSON.stringify(error).slice(0, 300)}`);
+    opts.log(
+      `photon events: delivery_error ${JSON.stringify(error).slice(0, 300)}`,
+    );
   });
   socket.on("connect_error", (error: Error) => {
     opts.log(`photon events: connect_error ${error.message}`);
@@ -138,6 +155,7 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
     if (stopped) {
       return;
     }
+    opts.onConnectionState?.("recovering");
     opts.log(`photon events: disconnected (${reason})`);
     // Socket.IO doesn't reconnect after the server closes the connection.
     if (reason === "io server disconnect") {
@@ -155,5 +173,6 @@ export function subscribePhotonEvents(opts: PhotonEventSubscriptionOptions): Pho
       socket.disconnect();
     },
     isSubscribed: () => socket.connected && subscribed,
+    reconnect: () => restart("durable admission failed", 2_000),
   };
 }

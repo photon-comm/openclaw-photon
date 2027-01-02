@@ -1,9 +1,9 @@
 # OpenClaw on iMessage through Photon.
 #
-# Base: the official OpenClaw image, pinned to release 2026.11.3 (matching
+# Base: the official OpenClaw image, pinned to release 2026.12.24 (matching
 # package.json's openclaw.build.openclawVersion) by tag and multi-arch digest.
 # To upgrade, change the tag and the digest together.
-FROM ghcr.io/openclaw/openclaw:2026.11.3@sha256:e73f689d663567f0fe3c5a85c54beb3e102dc21f0814bf375e9039ee2d2df51b
+FROM ghcr.io/openclaw/openclaw:2026.12.24@sha256:64a7b4e0aea60590a18c7c9d4361985adada95776f295b78c30b3cb457f55017
 
 # The image starts as root so the entrypoint can fix ownership of a fresh
 # Railway volume mounted at /home/node/.openclaw, then drops to the non-root

@@ -8,7 +8,10 @@ import {
   PhotonProjectApi,
   type PhotonConversation,
   type PhotonOutboundFile,
+  type PhotonSendOptions,
 } from "./api.js";
+import type { SendContent } from "@photon-ai/api/2026-07-01";
+import { photonSpaceId } from "./normalize.js";
 import { normalizePhotonHandle } from "./normalize.js";
 import { PhotonStateStore } from "./state.js";
 
@@ -31,15 +34,23 @@ export type PhotonSendResult = {
 
 const activeClients = new Map<string, PhotonClient>();
 
-export function getActivePhotonClient(accountId: string): PhotonClient | undefined {
+export function getActivePhotonClient(
+  accountId: string,
+): PhotonClient | undefined {
   return activeClients.get(accountId);
 }
 
-export function setActivePhotonClient(accountId: string, client: PhotonClient): void {
+export function setActivePhotonClient(
+  accountId: string,
+  client: PhotonClient,
+): void {
   activeClients.set(accountId, client);
 }
 
-export function clearActivePhotonClient(accountId: string, client: PhotonClient): void {
+export function clearActivePhotonClient(
+  accountId: string,
+  client: PhotonClient,
+): void {
   if (activeClients.get(accountId) === client) {
     activeClients.delete(accountId);
   }
@@ -62,7 +73,11 @@ export class PhotonClient {
       origin: options.origin,
       fetch: options.fetch,
     });
-    this.state = new PhotonStateStore(options.stateFile, options.projectId, options.onStateError);
+    this.state = new PhotonStateStore(
+      options.stateFile,
+      options.projectId,
+      options.onStateError,
+    );
   }
 
   get projectId(): string {
@@ -80,7 +95,10 @@ export class PhotonClient {
     if (cached) {
       return cached;
     }
-    const resolved = await this.api.resolveConversation(key);
+    const spaceId = photonSpaceId(key);
+    const resolved = spaceId
+      ? await this.api.conversationBySpace(spaceId)
+      : await this.api.resolveConversation(key);
     this.state.setConversation(key, resolved);
     return resolved;
   }
@@ -95,7 +113,7 @@ export class PhotonClient {
       return await run(conversation);
     } catch (err) {
       const code = photonErrorCode(err);
-      if (!code || !STALE_CONVERSATION_CODES.has(code)) {
+      if (photonSpaceId(key) || !code || !STALE_CONVERSATION_CODES.has(code)) {
         throw err;
       }
       this.state.forgetConversation(key);
@@ -103,16 +121,39 @@ export class PhotonClient {
     }
   }
 
-  async sendText(handle: string, text: string): Promise<PhotonSendResult> {
+  async sendText(
+    handle: string,
+    text: string,
+    options?: PhotonSendOptions,
+  ): Promise<PhotonSendResult> {
     return await this.withConversation(handle, async (conversation) => {
-      const sent = await this.api.sendText(conversation, text);
+      const sent = options
+        ? await this.api.sendText(conversation, text, options)
+        : await this.api.sendText(conversation, text);
       return { messageId: sent.id, spaceId: conversation.spaceId };
     });
   }
 
-  async sendFile(handle: string, file: PhotonOutboundFile): Promise<PhotonSendResult> {
+  async sendFile(
+    handle: string,
+    file: PhotonOutboundFile,
+    options?: PhotonSendOptions & { audioAsVoice?: boolean },
+  ): Promise<PhotonSendResult> {
     return await this.withConversation(handle, async (conversation) => {
-      const sent = await this.api.sendFile(conversation, file);
+      const sent = options
+        ? await this.api.sendFile(conversation, file, options)
+        : await this.api.sendFile(conversation, file);
+      return { messageId: sent.id, spaceId: conversation.spaceId };
+    });
+  }
+
+  async sendContent(
+    target: string,
+    content: SendContent,
+    options?: PhotonSendOptions,
+  ): Promise<PhotonSendResult> {
+    return await this.withConversation(target, async (conversation) => {
+      const sent = await this.api.sendContent(conversation, content, options);
       return { messageId: sent.id, spaceId: conversation.spaceId };
     });
   }

@@ -28,8 +28,12 @@ export const photonChannelConfigUiHints = {
     label: "Allowed senders",
     help: "Phone numbers in E.164 format (for example +15551234567) or iMessage emails that can message the agent.",
   },
+  replyToMode: {
+    label: "Quoted replies",
+    help: "Quote the inbound message on the first or all reply bubbles. Default: off.",
+  },
   reactions: {
-    label: "Tapback status (v0.1 only)",
-    help: "Ignored since v0.2: Photon Beta doesn't send tapbacks yet (v0.1 on Stable did).",
+    label: "Tapback status",
+    help: "Send a Tapback while the agent works. Off by default.",
   },
 } satisfies Record<string, ChannelConfigUiHint>;

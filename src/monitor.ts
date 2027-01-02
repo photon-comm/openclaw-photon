@@ -1,15 +1,34 @@
 // Gateway side of one Photon account: subscribe to the project's events,
 // turn each inbound iMessage into an agent turn, and keep the cursor so a
 // restart picks up where it stopped.
+import type { ChannelAccountSnapshot } from "openclaw/plugin-sdk/status-helpers";
+import type { ChannelIngressMonitorLifecycle } from "openclaw/plugin-sdk/channel-outbound";
+import { createPhotonIngress, type PhotonIngressPayload } from "./ingress.js";
+import { photonMediaMaxBytes } from "./media.js";
 import { resolveLoggerBackedRuntime } from "openclaw/plugin-sdk/extension-shared";
 import { saveMediaBuffer } from "openclaw/plugin-sdk/media-store";
 import { resolveStateDir } from "openclaw/plugin-sdk/state-paths";
-import { describePhotonError, photonApiOrigin, type PhotonProjectApi } from "./api.js";
-import { clearActivePhotonClient, PhotonClient, setActivePhotonClient } from "./client.js";
-import { subscribePhotonEvents, type PhotonDeliveryMeta, type PhotonEvent } from "./events.js";
-import { handlePhotonInbound } from "./inbound.js";
 import {
-  parsePhotonInbound,
+  describePhotonError,
+  photonApiOrigin,
+  type PhotonProjectApi,
+} from "./api.js";
+import {
+  clearActivePhotonClient,
+  PhotonClient,
+  setActivePhotonClient,
+} from "./client.js";
+import {
+  subscribePhotonEvents,
+  type PhotonDeliveryMeta,
+  type PhotonEvent,
+} from "./events.js";
+import {
+  handlePhotonInbound,
+  resolvePhotonInboundAdmission,
+} from "./inbound.js";
+import {
+  normalizePhotonEvent,
   type PhotonInboundAttachment,
   type PhotonInboundEvent,
 } from "./message.js";
@@ -28,7 +47,7 @@ type PhotonMonitorOptions = {
   config?: CoreConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
-  statusSink?: (patch: { lastInboundAt?: number; lastOutboundAt?: number }) => void;
+  statusSink?: (patch: Omit<ChannelAccountSnapshot, "accountId">) => void;
 };
 
 export const DEFAULT_MEDIA_MAX_MB = 20;
@@ -49,10 +68,15 @@ export async function stagePhotonAttachments(
     try {
       const size = await api.attachmentSize(item.attachmentId);
       if (typeof size === "number" && size > params.maxBytes) {
-        placeholders.push(`[Photon ${label} received: too large to read (${size} bytes)]`);
+        placeholders.push(
+          `[Photon ${label} received: too large to read (${size} bytes)]`,
+        );
         continue;
       }
-      const file = await api.downloadAttachment(item.attachmentId);
+      const file = await api.downloadAttachment(
+        item.attachmentId,
+        params.maxBytes,
+      );
       const saved = await saveMediaBuffer(
         file.buffer,
         file.contentType,
@@ -62,7 +86,9 @@ export async function stagePhotonAttachments(
       );
       media.push({ path: saved.path, contentType: saved.contentType });
     } catch (err) {
-      params.log(`photon: could not read ${label} ${item.attachmentId}: ${describePhotonError(err)}`);
+      params.log(
+        `photon: could not read ${label} ${item.attachmentId}: ${describePhotonError(err)}`,
+      );
       placeholders.push(`[Photon ${label} received: ${item.attachmentId}]`);
     }
   }
@@ -71,7 +97,7 @@ export async function stagePhotonAttachments(
 
 export async function monitorPhotonProvider(
   opts: PhotonMonitorOptions,
-): Promise<{ stop: () => void }> {
+): Promise<{ stop: () => Promise<void> }> {
   const core = getPhotonRuntime();
   const cfg = opts.config ?? (core.config.current() as CoreConfig);
   const account = resolvePhotonAccount({ cfg, accountId: opts.accountId });
@@ -102,26 +128,27 @@ export async function monitorPhotonProvider(
     apiKey: account.apiKey,
     stateFile: photonStateFile(resolveStateDir(), account.accountId),
     onStateError: (err) => {
-      logger.error(`[${account.accountId}] photon: could not save state: ${String(err)}`);
+      logger.error(
+        `[${account.accountId}] photon: could not save state: ${String(err)}`,
+      );
     },
   });
   // Fail fast on a wrong key or project instead of retrying the socket forever.
   const project = await client.api.getProject();
-  setActivePhotonClient(account.accountId, client);
 
-  const maxBytes = Math.max(account.config.mediaMaxMb ?? DEFAULT_MEDIA_MAX_MB, 1) * 1024 * 1024;
+  const maxBytes = photonMediaMaxBytes(cfg, account.accountId);
   const tracker = new CursorTracker(client.state.getCursor());
-  // Messages being handled, by id, with the promise that settles when done.
-  const inflight = new Map<string, Promise<void>>();
   let stopped = false;
+  const transportAbort = new AbortController();
+  let admissionEpoch = 0;
+  let admissionPaused = false;
+  const admissionLanes = new Map<string, Promise<void>>();
 
-  const handleInbound = async (inbound: PhotonInboundEvent) => {
-    if (!inbound.direct) {
-      logVerbose(
-        `[${account.accountId}] photon: ignoring group message ${inbound.messageId} (group chats unsupported)`,
-      );
-      return;
-    }
+  const handleInbound = async (
+    inbound: PhotonInboundEvent,
+    ingressLifecycle?: ChannelIngressMonitorLifecycle,
+    pairingOnly = false,
+  ) => {
     core.channel.activity.record({
       channel: "photon",
       accountId: account.accountId,
@@ -129,9 +156,16 @@ export async function monitorPhotonProvider(
     });
     // Nothing is downloaded, saved or remembered here: handlePhotonInbound
     // checks the sender first and calls these only for one it lets in.
-    await handlePhotonInbound({
+    return await handlePhotonInbound({
       message: {
         messageId: inbound.messageId,
+        eventId: inbound.eventId,
+        contentType: inbound.contentType,
+        spaceId: inbound.spaceId,
+        direct: inbound.direct,
+        groupName: inbound.groupName,
+        mentioned: inbound.mentioned,
+        parentMessageId: inbound.parentMessageId,
         senderId: inbound.handle,
         text: inbound.text,
         attachments: inbound.attachments,
@@ -139,6 +173,9 @@ export async function monitorPhotonProvider(
         timestamp: inbound.timestamp,
       },
       account,
+      ingressLifecycle,
+      pairingOnly,
+      abortSignal: ingressLifecycle?.abortSignal ?? transportAbort.signal,
       config: cfg,
       runtime,
       statusSink: opts.statusSink,
@@ -148,67 +185,118 @@ export async function monitorPhotonProvider(
           log: (message) => logger.error(`[${account.accountId}] ${message}`),
         }),
       rememberConversation: () => {
-        client.rememberConversation(inbound.handle, {
-          spaceId: inbound.spaceId,
-          agentUserId: inbound.agentUserId,
-          agentHandle: inbound.agentHandle,
-        });
+        client.rememberConversation(
+          inbound.direct ? inbound.handle : `space:${inbound.spaceId}`,
+          {
+            spaceId: inbound.spaceId,
+            agentUserId: inbound.agentUserId,
+            agentHandle: inbound.agentHandle,
+          },
+        );
       },
     });
   };
 
-  // Each conversation runs in order, but one long agent turn must not hold up
-  // other senders or their pairing replies.
-  const spaceQueues = new Map<string, Promise<void>>();
+  const ingress = createPhotonIngress({
+    projectId: account.projectId,
+    queue: () =>
+      core.state.openChannelIngressQueue<PhotonIngressPayload>({
+        accountId: account.accountId,
+      }),
+    deliver: async (raw, lifecycle) => {
+      const inbound = await normalizePhotonEvent(raw.event, client.api);
+      if (!inbound) return;
+      await handleInbound(inbound, lifecycle);
+      client.state.markSeen(inbound.eventId ?? inbound.messageId);
+      client.state.save();
+    },
+    onError: (error) =>
+      logger.error(
+        `[${account.accountId}] Photon ingress: ${describePhotonError(error)}`,
+      ),
+  });
+  await ingress.ensureQueueAvailable();
+  ingress.start();
+  setActivePhotonClient(account.accountId, client);
+  const admissions = new Set<Promise<void>>();
   const onEvent = (event: PhotonEvent, meta: PhotonDeliveryMeta) => {
-    const seq = typeof meta.seq === "number" ? meta.seq : undefined;
-    // A replay of a delivery that is still being handled isn't tracked twice.
-    const tracked = seq !== undefined && tracker.start(seq);
+    if (stopped || admissionPaused) return;
+    const epoch = admissionEpoch;
+    const lane =
+      (event.data?.object as { space?: { id?: string } } | undefined)?.space
+        ?.id ?? "ignored";
+    const seq =
+      typeof meta.seq === "number" &&
+      Number.isSafeInteger(meta.seq) &&
+      meta.seq >= 0
+        ? meta.seq
+        : undefined;
+    if (seq !== undefined) tracker.start(seq);
     const finish = () => {
-      if (!tracked || seq === undefined || stopped) {
-        return;
-      }
+      if (seq === undefined || stopped || epoch !== admissionEpoch) return;
       const advanced = tracker.finish(seq);
-      if (advanced !== undefined) {
-        client.state.setCursor(advanced);
-      }
+      if (advanced !== undefined) client.state.setCursor(advanced);
     };
-    const inbound = parsePhotonInbound(event);
-    if (!inbound || client.state.hasSeen(inbound.messageId)) {
-      finish();
-      return;
-    }
-    const running = inflight.get(inbound.messageId);
-    if (running) {
-      // Redelivered while its first delivery is still running: that one
-      // finishes it, and this sequence only moves on once it has.
-      void running.then(finish);
-      return;
-    }
-    const key = inbound.spaceId;
-    const previous = spaceQueues.get(key) ?? Promise.resolve();
-    const next = previous
-      .then(() => (stopped ? undefined : handleInbound(inbound)))
-      .catch((err: unknown) => {
-        logger.error(
-          `[${account.accountId}] photon inbound handler failed for ${inbound.messageId}: ${describePhotonError(err)}`,
+    const work = (admissionLanes.get(lane) ?? Promise.resolve()).then(
+      async () => {
+        if (stopped || admissionPaused || epoch !== admissionEpoch) return;
+        const inbound = await normalizePhotonEvent(event, client.api);
+        if (stopped || epoch !== admissionEpoch) return;
+        if (
+          !inbound ||
+          client.state.hasSeen(inbound.eventId ?? inbound.messageId)
+        ) {
+          finish();
+          return;
+        }
+        const policy = await resolvePhotonInboundAdmission(
+          { ...inbound, senderId: inbound.handle },
+          account,
+          cfg,
         );
+        if (stopped || epoch !== admissionEpoch) return;
+        if (!policy || policy.access.ingress.admission !== "dispatch") {
+          // Pairing notices and rejected senders never persist their message body.
+          const outcome = await handleInbound(inbound, undefined, true);
+          if (stopped || admissionPaused || epoch !== admissionEpoch) return;
+          if (outcome === "dispatch-required") {
+            await ingress.admit({
+              projectId: account.projectId,
+              event,
+              sequence: seq,
+            });
+          } else {
+            client.state.markSeen(inbound.eventId ?? inbound.messageId);
+            client.state.save();
+          }
+        } else {
+          await ingress.admit({
+            projectId: account.projectId,
+            event,
+            sequence: seq,
+          });
+        }
+        // A stream cursor acknowledges durable capture, not agent completion.
+        finish();
+      },
+    );
+    admissionLanes.set(lane, work);
+    const admission = work
+      .catch((error: unknown) => {
+        if (stopped || admissionPaused || epoch !== admissionEpoch) return;
+        admissionPaused = true;
+        admissionEpoch += 1;
+        logger.error(
+          `[${account.accountId}] Photon admission failed: ${describePhotonError(error)}`,
+        );
+        if (!stopped) subscription.reconnect();
       })
       .finally(() => {
-        inflight.delete(inbound.messageId);
-        // Only a handled message counts as seen, so one cut off by a restart
-        // is delivered again.
-        if (!stopped) {
-          client.state.markSeen(inbound.messageId);
-          client.state.save();
-        }
-        finish();
-        if (spaceQueues.get(key) === next) {
-          spaceQueues.delete(key);
-        }
+        admissions.delete(admission);
+        if (!admissionPaused && admissionLanes.get(lane) === work)
+          admissionLanes.delete(lane);
       });
-    inflight.set(inbound.messageId, next);
-    spaceQueues.set(key, next);
+    admissions.add(admission);
   };
 
   const subscription = subscribePhotonEvents({
@@ -224,6 +312,24 @@ export async function monitorPhotonProvider(
         client.state.setCursor(acceptedSeq);
       }
     },
+    onConnectionState: (state) => {
+      admissionEpoch += 1;
+      admissionPaused = state !== "connected";
+      if (state === "connected") admissionLanes.clear();
+      if (state === "connected")
+        opts.statusSink?.({
+          connected: true,
+          lifecycle: "ready",
+          lastConnectedAt: Date.now(),
+          lastDisconnect: null,
+        });
+      else
+        opts.statusSink?.({
+          connected: false,
+          lifecycle: "recovering",
+          lastDisconnect: { at: Date.now() },
+        });
+    },
     log: (message) => logger.info(`[${account.accountId}] ${message}`),
   });
 
@@ -231,14 +337,27 @@ export async function monitorPhotonProvider(
     `[${account.accountId}] photon connected (project ${project.name}, ${account.projectId}, cursor ${client.state.getCursor()})`,
   );
 
+  let stopPromise: Promise<void> | undefined;
   const stop = () => {
-    if (stopped) {
-      return;
-    }
-    stopped = true;
-    subscription.stop();
-    clearActivePhotonClient(account.accountId, client);
+    stopPromise ??= (async () => {
+      stopped = true;
+      transportAbort.abort();
+      subscription.stop();
+      await Promise.allSettled(admissions);
+      await ingress.stop();
+      opts.statusSink?.({ connected: false, lifecycle: "stopped" });
+      clearActivePhotonClient(account.accountId, client);
+    })();
+    return stopPromise;
   };
-  opts.abortSignal?.addEventListener("abort", stop, { once: true });
+  opts.abortSignal?.addEventListener(
+    "abort",
+    () => {
+      void stop().catch((error) =>
+        logger.error(`Photon shutdown failed: ${describePhotonError(error)}`),
+      );
+    },
+    { once: true },
+  );
   return { stop };
 }

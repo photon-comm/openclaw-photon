@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Modernize free-plan iMessage direct messaging: quoted replies, reactions, effects, edits/unsends, polls/votes/options, files, voice notes, stickers, uploads, backgrounds and scoped history.
+- Keep native content on the host's durable payload path, forwarding cancellation, custody and stable send/upload idempotency. Independent mark-read operations use distinct keys.
+- Capture admitted events in OpenClaw's durable ingress queue; preserve per-Space admission order and human-attributed message/poll revisions.
+- Add peer discovery, heartbeat typing, lifecycle status and inherited media limits. Reject group events before body persistence or downloads; paid-only feature development is deferred.
+- Test OpenClaw 2026.12.24 and refresh the Docker base while retaining the 2026.11.3 minimum and CI coverage.
+- Retry an automatic quote without its parent only after Photon's definite parent-not-targetable rejection; never replay ambiguous failures or strip explicit quotes.
+
 ## 0.2.7
 
 - New Docker workspaces introduce OpenClaw on Photon and share documentation when asked. The image now uses OpenClaw’s original system prompt without patching the runtime, so the agent names its model when asked. Workspaces created before 0.2.7 keep their `IDENTITY.md`; delete it and restart to get the new introduction.

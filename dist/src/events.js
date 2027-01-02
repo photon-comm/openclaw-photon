@@ -41,9 +41,7 @@ export function subscribePhotonEvents(opts) {
         generation += 1;
         const current = generation;
         const startSeq = opts.cursor();
-        socket
-            .timeout(SUBSCRIBE_TIMEOUT_MS)
-            .emit("subscribe", { startSeq, apiVersion: API_VERSION }, (err, result) => {
+        socket.timeout(SUBSCRIBE_TIMEOUT_MS).emit("subscribe", { startSeq, apiVersion: API_VERSION }, (err, result) => {
             if (current !== generation || stopped) {
                 return;
             }
@@ -60,6 +58,7 @@ export function subscribePhotonEvents(opts) {
                 return;
             }
             subscribed = true;
+            opts.onConnectionState?.("connected");
             if (typeof result.startSeq === "number") {
                 opts.onSubscribed?.(result.startSeq);
             }
@@ -91,6 +90,7 @@ export function subscribePhotonEvents(opts) {
         if (stopped) {
             return;
         }
+        opts.onConnectionState?.("recovering");
         opts.log(`photon events: disconnected (${reason})`);
         // Socket.IO doesn't reconnect after the server closes the connection.
         if (reason === "io server disconnect") {
@@ -106,5 +106,6 @@ export function subscribePhotonEvents(opts) {
             socket.disconnect();
         },
         isSubscribed: () => socket.connected && subscribed,
+        reconnect: () => restart("durable admission failed", 2_000),
     };
 }

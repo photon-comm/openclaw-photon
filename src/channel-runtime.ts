@@ -3,4 +3,4 @@
 // client and Socket.IO used by monitor/send/probe.
 export { monitorPhotonProvider } from "./monitor.js";
 export { probePhoton } from "./probe.js";
-export { sendMessagePhoton } from "./send.js";
+export { sendMessagePhoton, sendPhotonPayload } from "./send.js";

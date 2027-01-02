@@ -42,11 +42,12 @@
   "dependencies": {
     "@photon-ai/api": "0.18.0",
     "socket.io-client": "4.8.4",
-    "zod": "4.6.5"
+    "typebox": "1.4.5",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
-    "openclaw": "2026.11.3",
+    "openclaw": "2026.12.24",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^5.1.0"
@@ -107,7 +108,7 @@
       "pluginApi": ">=2026.11.3"
     },
     "build": {
-      "openclawVersion": "2026.11.3"
+      "openclawVersion": "2026.12.24"
     }
   }
 }

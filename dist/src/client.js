@@ -3,6 +3,7 @@
 // client is registered so CLI and agent sends reuse its conversation cache;
 // without a running gateway a send builds a short-lived client.
 import { describePhotonError, photonErrorCode, PhotonProjectApi, } from "./api.js";
+import { photonSpaceId } from "./normalize.js";
 import { normalizePhotonHandle } from "./normalize.js";
 import { PhotonStateStore } from "./state.js";
 const activeClients = new Map();
@@ -49,7 +50,10 @@ export class PhotonClient {
         if (cached) {
             return cached;
         }
-        const resolved = await this.api.resolveConversation(key);
+        const spaceId = photonSpaceId(key);
+        const resolved = spaceId
+            ? await this.api.conversationBySpace(spaceId)
+            : await this.api.resolveConversation(key);
         this.state.setConversation(key, resolved);
         return resolved;
     }
@@ -61,22 +65,32 @@ export class PhotonClient {
         }
         catch (err) {
             const code = photonErrorCode(err);
-            if (!code || !STALE_CONVERSATION_CODES.has(code)) {
+            if (photonSpaceId(key) || !code || !STALE_CONVERSATION_CODES.has(code)) {
                 throw err;
             }
             this.state.forgetConversation(key);
             return await run(await this.conversationFor(key));
         }
     }
-    async sendText(handle, text) {
+    async sendText(handle, text, options) {
         return await this.withConversation(handle, async (conversation) => {
-            const sent = await this.api.sendText(conversation, text);
+            const sent = options
+                ? await this.api.sendText(conversation, text, options)
+                : await this.api.sendText(conversation, text);
             return { messageId: sent.id, spaceId: conversation.spaceId };
         });
     }
-    async sendFile(handle, file) {
+    async sendFile(handle, file, options) {
         return await this.withConversation(handle, async (conversation) => {
-            const sent = await this.api.sendFile(conversation, file);
+            const sent = options
+                ? await this.api.sendFile(conversation, file, options)
+                : await this.api.sendFile(conversation, file);
+            return { messageId: sent.id, spaceId: conversation.spaceId };
+        });
+    }
+    async sendContent(target, content, options) {
+        return await this.withConversation(target, async (conversation) => {
+            const sent = await this.api.sendContent(conversation, content, options);
             return { messageId: sent.id, spaceId: conversation.spaceId };
         });
     }
